@@ -9,11 +9,11 @@ export class MenuService {
     try {
       const cachedMenu = await redis.get(cacheKey);
       if (cachedMenu) {
-        console.log(`[Cache] Serving menu for restaurant: ${restaurantId} from Redis`);
+        console.log(`[Cache] Serving menu for restaurant: ${restaurantId}`);
         return { data: JSON.parse(cachedMenu), cached: true };
       }
     } catch (err) {
-      console.error('Redis cache read failed:', err);
+      console.error('Cache read failed:', err);
     }
 
     // 2. Query DB
@@ -30,35 +30,42 @@ export class MenuService {
       name: cat.name,
       sortOrder: cat.sortOrder,
       isActive: cat.isActive,
-      items: cat.items.map((item) => {
+      items: cat.items.map((item: any) => {
         let parsedModifiers = [];
         try {
           parsedModifiers = typeof item.modifiers === 'string'
             ? JSON.parse(item.modifiers)
             : (item.modifiers || []);
-        } catch (e) {
+        } catch {
           parsedModifiers = [];
         }
         return {
           id: item.id,
           name: item.name,
+          nameHi: item.nameHi || null,
           description: item.description,
           price: Number(item.price),
           imageUrl: item.imageUrl,
           isVeg: item.isVeg,
+          dietaryType: item.dietaryType || (item.isVeg ? 'VEG' : 'NON_VEG'),
+          avgRating: Number(item.avgRating || 0),
+          ratingCount: item.ratingCount ?? 0,
           isAvailable: item.isAvailable,
+          spiceLevel: item.spiceLevel ?? 0,
+          isChefSpecial: Boolean(item.isChefSpecial),
+          isBestseller: Boolean(item.isBestseller),
           sortOrder: item.sortOrder,
           modifiers: parsedModifiers,
         };
       }),
     }));
 
-    // 3. Cache the serialized menu in Redis (1 hour TTL)
+    // 3. Cache the serialized menu (1 hour TTL)
     try {
       await redis.set(cacheKey, JSON.stringify(sanitizedMenu), 'EX', 3600);
-      console.log(`[Cache] Cached menu for restaurant: ${restaurantId} in Redis`);
+      console.log(`[Cache] Cached menu for restaurant: ${restaurantId}`);
     } catch (err) {
-      console.error('Redis cache write failed:', err);
+      console.error('Cache write failed:', err);
     }
 
     return { data: sanitizedMenu, cached: false };

@@ -1,25 +1,42 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 
-import { placeOrderSchema, updateOrderStatusSchema } from '@foodmart/shared';
-import { authMiddleware } from '../../middleware/auth';
+import {
+  placeOrderSchema,
+  posOrderSchema,
+  voidOrderSchema,
+  updateOrderStatusSchema,
+} from '@foodmart/shared';
+import { authMiddleware, optionalAuthMiddleware } from '../../middleware/auth';
+import { rateLimit, getClientIp } from '../../middleware/rateLimit';
 import { TokenPayload } from '../../lib/jwt';
 import { OrderService } from './order.service';
 
 const router = new Hono();
 
-// Apply auth middleware to all endpoints
-router.use('*', authMiddleware());
-
 // ─────────────────────────────────────────────
-// POST /orders (Place an order - Customer only)
+// POST /orders (QR Guest or Logged-in Customer places order)
 // ─────────────────────────────────────────────
-router.post('/', zValidator('json', placeOrderSchema), async (c) => {
-  const user = c.get('user') as TokenPayload;
+router.post(
+  '/',
+  rateLimit({
+    keyPrefix: 'place_order',
+    windowSec: 60,
+    max: 120,
+    keyFn: (c) => `${getClientIp(c)}:${c.req.header('X-Guest-Token') || 'anon'}`,
+  }),
+  optionalAuthMiddleware(),
+  zValidator('json', placeOrderSchema),
+  async (c) => {
+  const optionalUser = c.get('optionalUser');
+  const guestToken = c.req.header('X-Guest-Token') || '';
   const body = c.req.valid('json');
 
   try {
-    const data = await OrderService.placeOrder(user.userId, body);
+    const data = await OrderService.placeOrder(
+      { userId: optionalUser?.userId, guestToken },
+      body
+    );
     return c.json({
       success: true,
       message: 'Order placed successfully',
@@ -39,9 +56,66 @@ router.post('/', zValidator('json', placeOrderSchema), async (c) => {
 });
 
 // ─────────────────────────────────────────────
+// POST /orders/counter (Staff Walk-In Dine-In & Parcel POS)
+// ─────────────────────────────────────────────
+router.post('/counter', authMiddleware(), zValidator('json', posOrderSchema), async (c) => {
+  const user = c.get('user') as TokenPayload;
+  const body = c.req.valid('json');
+
+  try {
+    const data = await OrderService.placeCounterOrder(user.userId, body);
+    return c.json({
+      success: true,
+      message: 'Counter order sent to kitchen',
+      data,
+    });
+  } catch (err: any) {
+    if (err.message.includes('Forbidden')) {
+      c.status(403);
+    } else {
+      c.status(400);
+    }
+    return c.json({
+      success: false,
+      message: err.message,
+    });
+  }
+});
+
+// ─────────────────────────────────────────────
+// POST /orders/:id/void (Staff cancels/voids KOT with reason)
+// ─────────────────────────────────────────────
+router.post('/:id/void', authMiddleware(), zValidator('json', voidOrderSchema), async (c) => {
+  const user = c.get('user') as TokenPayload;
+  const id = c.req.param('id');
+  const { reason } = c.req.valid('json');
+
+  try {
+    const data = await OrderService.voidOrder(user.userId, user.role || 'STAFF', id, reason);
+    return c.json({
+      success: true,
+      message: 'Order voided',
+      data,
+    });
+  } catch (err: any) {
+    if (err.message.includes('Forbidden')) {
+      c.status(403);
+    } else if (err.message.includes('not found')) {
+      c.status(404);
+    } else {
+      c.status(400);
+    }
+    return c.json({
+      success: false,
+      message: err.message,
+    });
+  }
+});
+
+// ─────────────────────────────────────────────
 // PATCH /orders/:id/status (Staff updates order status)
 // ─────────────────────────────────────────────
-router.patch('/:id/status', zValidator('json', updateOrderStatusSchema), async (c) => {
+router.patch('/:id/status', authMiddleware(), zValidator('json', updateOrderStatusSchema), async (c) => {
   const user = c.get('user') as TokenPayload;
   const id = c.req.param('id');
   const { status } = c.req.valid('json');
@@ -71,7 +145,7 @@ router.patch('/:id/status', zValidator('json', updateOrderStatusSchema), async (
 // ─────────────────────────────────────────────
 // GET /orders/restaurant/:restaurantId (Active staff KDS)
 // ─────────────────────────────────────────────
-router.get('/restaurant/:restaurantId', async (c) => {
+router.get('/restaurant/:restaurantId', authMiddleware(), async (c) => {
   const user = c.get('user') as TokenPayload;
   const restaurantId = c.req.param('restaurantId');
 
@@ -97,7 +171,7 @@ router.get('/restaurant/:restaurantId', async (c) => {
 // ─────────────────────────────────────────────
 // GET /orders/history (Customer's past orders — paginated)
 // ─────────────────────────────────────────────
-router.get('/history', async (c) => {
+router.get('/history', authMiddleware(), async (c) => {
   const user = c.get('user') as TokenPayload;
   const page = parseInt(c.req.query('page') || '1');
   const limit = parseInt(c.req.query('limit') || '20');
@@ -119,14 +193,18 @@ router.get('/history', async (c) => {
 });
 
 // ─────────────────────────────────────────────
-// GET /orders/:id (Retrieve order details)
+// GET /orders/:id (Retrieve order details — Guest or Customer or Staff)
 // ─────────────────────────────────────────────
-router.get('/:id', async (c) => {
-  const user = c.get('user') as TokenPayload;
+router.get('/:id', optionalAuthMiddleware(), async (c) => {
+  const optionalUser = c.get('optionalUser');
+  const guestToken = c.req.header('X-Guest-Token') || c.req.query('guestToken') || '';
   const id = c.req.param('id');
 
   try {
-    const data = await OrderService.getOrderDetails(user.userId, user.role || 'CUSTOMER', id);
+    const data = await OrderService.getOrderDetails(
+      { userId: optionalUser?.userId, role: optionalUser?.role, guestToken },
+      id
+    );
     return c.json({
       success: true,
       data,
@@ -147,12 +225,16 @@ router.get('/:id', async (c) => {
 // ─────────────────────────────────────────────
 // GET /orders/:id/upsell (Customer gets upsell prompts)
 // ─────────────────────────────────────────────
-router.get('/:id/upsell', async (c) => {
-  const user = c.get('user') as TokenPayload;
+router.get('/:id/upsell', optionalAuthMiddleware(), async (c) => {
+  const optionalUser = c.get('optionalUser');
+  const guestToken = c.req.header('X-Guest-Token') || c.req.query('guestToken') || '';
   const id = c.req.param('id');
 
   try {
-    const data = await OrderService.getOrderUpsellPrompts(user.userId, id);
+    const data = await OrderService.getOrderUpsellPrompts(
+      { userId: optionalUser?.userId, guestToken },
+      id
+    );
     return c.json({
       success: true,
       data,

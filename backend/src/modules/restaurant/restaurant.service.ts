@@ -4,6 +4,20 @@ import { redis } from '../../config/redis';
 const DISCOVERY_LIST_TTL = 6 * 60 * 60; // 6 hours
 const RESTAURANT_DETAIL_TTL = 60 * 60;  // 1 hour
 
+function enrichRestaurantMetrics(r: any) {
+  const ratings = (r.complaints || [])
+    .map((c: any) => c.rating)
+    .filter((v: any) => typeof v === 'number' && v > 0);
+  const reviewCount = ratings.length;
+  const rating =
+    reviewCount > 0
+      ? (ratings.reduce((s: number, n: number) => s + n, 0) / reviewCount).toFixed(1)
+      : null;
+  const orderCount = r.orderCount ?? 0;
+  const { complaints: _c, ...rest } = r;
+  return { ...rest, rating, reviewCount, orderCount };
+}
+
 export class RestaurantService {
   static async getDiscoveryList() {
     // Check Redis cache
@@ -17,7 +31,8 @@ export class RestaurantService {
       console.error('[Cache] Redis read error for discovery list:', err);
     }
 
-    const restaurants = await RestaurantRepository.findActiveRestaurants();
+    const raw = await RestaurantRepository.findActiveRestaurants();
+    const restaurants = raw.map(enrichRestaurantMetrics);
 
     // Cache in Redis
     try {
@@ -42,10 +57,11 @@ export class RestaurantService {
       console.error(`[Cache] Redis read error for restaurant ${id}:`, err);
     }
 
-    const restaurant = await RestaurantRepository.findUniqueActiveRestaurant(id);
-    if (!restaurant || !['ACTIVE', 'TRIAL'].includes(restaurant.status)) {
+    const raw = await RestaurantRepository.findUniqueActiveRestaurant(id);
+    if (!raw || !['ACTIVE', 'TRIAL'].includes(raw.status)) {
       throw new Error('Restaurant not found or inactive');
     }
+    const restaurant = enrichRestaurantMetrics(raw);
 
     // Cache in Redis
     try {

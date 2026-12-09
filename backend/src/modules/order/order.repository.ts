@@ -1,4 +1,7 @@
+import crypto from 'crypto';
 import { db } from '@foodmart/database';
+import { formatInvoiceNumber } from '../../lib/invoice';
+import { getIstDayRange } from '../../lib/dateIst';
 
 export class OrderRepository {
   static async findSessionWithTable(sessionId: string) {
@@ -9,11 +12,96 @@ export class OrderRepository {
           include: {
             floor: {
               include: {
-                branch: true,
+                branch: {
+                  include: {
+                    restaurant: {
+                      select: {
+                        id: true,
+                        qrOrderingPaused: true,
+                        allowDineIn: true,
+                        allowTakeaway: true,
+                      },
+                    },
+                  },
+                },
               },
             },
           },
         },
+      },
+    });
+  }
+
+  static async findTableWithRestaurant(tableId: string) {
+    return db.table.findUnique({
+      where: { id: tableId },
+      include: {
+        floor: {
+          include: {
+            branch: true,
+          },
+        },
+      },
+    });
+  }
+
+  static async findActiveSessionByTable(tableId: string) {
+    return db.tableSession.findFirst({
+      where: {
+        tableId,
+        status: { not: 'CLOSED' },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  static async findOrderByIdempotencyKey(key: string) {
+    return db.order.findUnique({
+      where: { clientIdempotencyKey: key },
+      include: { items: true },
+    });
+  }
+
+  static async countSessionOrders(sessionId: string) {
+    return db.order.count({
+      where: {
+        sessionId,
+        status: { not: 'CANCELLED' },
+      },
+    });
+  }
+
+  static async countTodayTakeawayOrders(restaurantId: string) {
+    const { startDate } = getIstDayRange();
+    return db.order.count({
+      where: {
+        restaurantId,
+        type: 'TAKEAWAY',
+        createdAt: { gte: startDate },
+      },
+    });
+  }
+
+  static async upsertGuestCustomer(name: string, phone: string) {
+    const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+    return db.customer.upsert({
+      where: { phone: cleanPhone },
+      update: { name },
+      create: {
+        name,
+        phone: cleanPhone,
+        isActive: true,
+      },
+    });
+  }
+
+  static async attachCustomerToSession(sessionId: string, customerId: string, guestName?: string, guestPhone?: string) {
+    return db.tableSession.update({
+      where: { id: sessionId },
+      data: {
+        customerId,
+        ...(guestName ? { guestName } : {}),
+        ...(guestPhone ? { guestPhone } : {}),
       },
     });
   }
@@ -38,14 +126,25 @@ export class OrderRepository {
 
   static async createOrderTransaction(
     orderData: {
-      sessionId: string;
-      customerId: string;
+      sessionId?: string | null;
+      customerId?: string | null;
       restaurantId: string;
-      type: 'DINE_IN';
+      type: 'DINE_IN' | 'TAKEAWAY';
+      source: 'QR_GUEST' | 'COUNTER_POS' | 'TAKEAWAY_COUNTER' | 'TAKEAWAY_ONLINE';
       status: 'RECEIVED';
+      roundNumber: number;
+      clientIdempotencyKey?: string;
       subtotal: number;
+      discountAmount?: number;
+      appliedRewardCodeId?: string;
+      appliedRewardLabel?: string;
+      loyaltyPointsUsed?: number;
+      orderedByName?: string;
       taxAmount: number;
+      cgstAmount: number;
+      sgstAmount: number;
       totalAmount: number;
+      tokenNumber?: string;
       notes?: string;
     },
     itemsData: Array<{
@@ -57,14 +156,129 @@ export class OrderRepository {
       notes?: string;
       selectedModifiers: string;
     }>,
-    tableId: string
+    tableId?: string | null,
+    takeawayPayment?: {
+      method: 'CASH' | 'UPI' | 'CARD';
+      confirmedBy: string;
+    } | null
   ) {
     return db.$transaction(async (tx) => {
+      const rest = await tx.restaurant.update({
+        where: { id: orderData.restaurantId },
+        data: {
+          kotSeq: { increment: 1 },
+          ...(orderData.type === 'TAKEAWAY' ? { invoiceSeq: { increment: 1 } } : {}),
+        },
+        select: { kotSeq: true, invoiceSeq: true, invoicePrefix: true },
+      });
+
+      const takeawayBillFields =
+        orderData.type === 'TAKEAWAY'
+          ? {
+              invoiceNumber: formatInvoiceNumber(rest.invoicePrefix, rest.invoiceSeq),
+              billToken: crypto.randomUUID(),
+            }
+          : {};
+
       const newOrder = await tx.order.create({
         data: {
           ...orderData,
+          kotNumber: rest.kotSeq,
+          ...takeawayBillFields,
           items: {
             create: itemsData,
+          },
+          ...(takeawayPayment
+            ? {
+                payment: {
+                  create: {
+                    amount: orderData.totalAmount,
+                    method: takeawayPayment.method,
+                    status: 'CONFIRMED',
+                    confirmedAt: new Date(),
+                    confirmedBy: takeawayPayment.confirmedBy,
+                  },
+                },
+              }
+            : {}),
+        },
+        include: {
+          items: true,
+        },
+      });
+
+      if (tableId) {
+        await tx.table.update({
+          where: { id: tableId },
+          data: { status: 'ORDER_PENDING' },
+        });
+      }
+
+      return newOrder;
+    });
+  }
+
+  static async createCounterDineInWithNewSession(params: {
+    tableId: string;
+    restaurantId: string;
+    customerId?: string | null;
+    guestName?: string | null;
+    guestPhone?: string | null;
+    clientIdempotencyKey?: string;
+    subtotal: number;
+    taxAmount: number;
+    cgstAmount: number;
+    sgstAmount: number;
+    totalAmount: number;
+    notes?: string;
+    itemsData: Array<{
+      menuItemId: string;
+      name: string;
+      quantity: number;
+      unitPrice: number;
+      totalPrice: number;
+      notes?: string;
+      selectedModifiers: string;
+    }>;
+  }) {
+    return db.$transaction(async (tx) => {
+      const rest = await tx.restaurant.update({
+        where: { id: params.restaurantId },
+        data: { kotSeq: { increment: 1 } },
+        select: { kotSeq: true },
+      });
+
+      const session = await tx.tableSession.create({
+        data: {
+          tableId: params.tableId,
+          customerId: params.customerId || null,
+          guestName: params.guestName || null,
+          guestPhone: params.guestPhone || null,
+          verifyCode: '00',
+          status: 'ACTIVE',
+          verifiedAt: new Date(),
+        },
+      });
+
+      const newOrder = await tx.order.create({
+        data: {
+          sessionId: session.id,
+          customerId: params.customerId || null,
+          restaurantId: params.restaurantId,
+          type: 'DINE_IN',
+          source: 'COUNTER_POS',
+          status: 'RECEIVED',
+          roundNumber: 1,
+          kotNumber: rest.kotSeq,
+          clientIdempotencyKey: params.clientIdempotencyKey,
+          subtotal: params.subtotal,
+          taxAmount: params.taxAmount,
+          cgstAmount: params.cgstAmount,
+          sgstAmount: params.sgstAmount,
+          totalAmount: params.totalAmount,
+          notes: params.notes,
+          items: {
+            create: params.itemsData,
           },
         },
         include: {
@@ -73,11 +287,28 @@ export class OrderRepository {
       });
 
       await tx.table.update({
-        where: { id: tableId },
+        where: { id: params.tableId },
         data: { status: 'ORDER_PENDING' },
       });
 
-      return newOrder;
+      return { session, order: newOrder };
+    });
+  }
+
+  static async voidOrder(orderId: string, reason: string, staffId: string) {
+    return db.order.update({
+      where: { id: orderId },
+      data: {
+        status: 'CANCELLED',
+        cancelReason: reason,
+        cancelledBy: staffId,
+      },
+      include: {
+        items: true,
+        session: {
+          include: { table: true },
+        },
+      },
     });
   }
 
@@ -98,6 +329,11 @@ export class OrderRepository {
   static async findStaff(id: string) {
     return db.staff.findUnique({
       where: { id },
+      include: {
+        restaurant: {
+          select: { rolePermissions: true },
+        },
+      },
     });
   }
 
@@ -129,6 +365,7 @@ export class OrderRepository {
     return db.order.findMany({
       where: {
         restaurantId,
+        paymentStatus: 'CONFIRMED',
         status: {
           notIn: ['DELIVERED', 'CANCELLED'],
         },
@@ -173,6 +410,12 @@ export class OrderRepository {
     return db.order.findUnique({
       where: { id },
       include: {
+        session: {
+          select: {
+            guestToken: true,
+            table: { select: { number: true } },
+          },
+        },
         items: {
           include: {
             menuItem: true,
@@ -185,7 +428,10 @@ export class OrderRepository {
   static async findOrderOnly(id: string) {
     return db.order.findUnique({
       where: { id },
-      include: { items: true },
+      include: {
+        session: { select: { guestToken: true } },
+        items: true,
+      },
     });
   }
 

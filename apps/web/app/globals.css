@@ -1,0 +1,249 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ═══════════════════════════════════════════════════════════════════════
+   FoodMart 3-Layer Design Tokens (Primitive -> Semantic -> Component)
+   Matches design-system/references/semantic-tokens.md + taste-skill motion
+   ═══════════════════════════════════════════════════════════════════════ */
+:root {
+  /* 1. Primitive Tokens */
+  --fm-cream-50: #FCF9F3;
+  --fm-cream-100: #FBF7EF;
+  --fm-cream-200: #F6F0E4;
+  --fm-cream-300: #EFE7D8;
+  --fm-sand-300: #E7DDD0;
+  --fm-sand-400: #DDD2C3;
+  --fm-espresso-900: #1F1B10;
+  --fm-espresso-700: #5B4B41;
+  --fm-espresso-500: #7C665B;
+  --fm-espresso-400: #8C766D;
+  --fm-terracotta-50: #FFF1EB;
+  --fm-terracotta-600: #B02F00;
+  --fm-terracotta-700: #962800;
+  --fm-terracotta-800: #7D2100;
+
+  /* 2. Semantic Tokens */
+  --bg-canvas: var(--fm-cream-50);
+  --bg-card: #FFFFFF;
+  --bg-surface: var(--fm-cream-100);
+  --bg-muted: var(--fm-cream-200);
+  --bg-subtle: var(--fm-cream-300);
+
+  --ink-primary: var(--fm-espresso-900);
+  --ink-secondary: var(--fm-espresso-700);
+  --ink-muted: var(--fm-espresso-500);
+
+  --border-hairline: var(--fm-sand-300);
+  --border-input: var(--fm-sand-400);
+
+  --brand-primary: var(--fm-terracotta-600);
+  --brand-primary-hover: var(--fm-terracotta-700);
+  --brand-primary-active: var(--fm-terracotta-800);
+  --brand-tint: var(--fm-terracotta-50);
+
+  --status-success: #15803D;
+  --status-warning: #B45309;
+  --status-danger: #B91C1C;
+  --status-info: #1D4ED8;
+
+  /* 3. Component & Motion Tokens (taste-skill motion.md) */
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 0.875rem;
+  --shadow-rest: 0 1px 2px rgba(31, 27, 16, 0.04);
+  --shadow-hover: 0 8px 20px -6px rgba(31, 27, 16, 0.08), 0 1px 3px rgba(31, 27, 16, 0.04);
+  --fm-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --fm-m-in: 150ms;
+  --fm-m-out: 120ms;
+  --fm-m-press: 90ms;
+}
+
+@layer base {
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    -webkit-font-smoothing: antialiased;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button,
+  [role="button"],
+  a[href] {
+    cursor: pointer;
+  }
+}
+
+.font-sora,
+.font-hanken {
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif !important;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.material-symbols-outlined {
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+  display: inline-block;
+  vertical-align: middle;
+  line-height: 1;
+}
+
+.fill-icon {
+  font-variation-settings: 'FILL' 1, 'wght' 400;
+}
+
+.hide-scrollbar::-webkit-scrollbar,
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.hide-scrollbar,
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Hairline card system (cards.md: crisp border, single step off canvas) */
+.fm-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-rest);
+}
+
+.fm-card-interactive {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-rest);
+  transition: transform var(--fm-m-in) var(--fm-ease),
+              border-color var(--fm-m-in) var(--fm-ease),
+              box-shadow var(--fm-m-in) var(--fm-ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fm-card-interactive:hover {
+    transform: translateY(-2px);
+    border-color: #CEBFA9;
+    box-shadow: var(--shadow-hover);
+  }
+}
+
+.fm-img-zoom {
+  transition: transform 450ms var(--fm-ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .group:hover .fm-img-zoom,
+  .fm-card-interactive:hover .fm-img-zoom {
+    transform: scale(1.03);
+  }
+}
+
+.fm-btn {
+  transition: transform var(--fm-m-press) var(--fm-ease),
+              background-color var(--fm-m-in) var(--fm-ease),
+              border-color var(--fm-m-in) var(--fm-ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fm-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+}
+
+.fm-btn:active:not(:disabled),
+.btn-active-scale:active,
+.btn-press:active,
+.button-press:active {
+  transform: scale(0.985);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fm-card-interactive,
+  .fm-img-zoom,
+  .fm-btn {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+/* Legacy utility neutralization */
+.umami-shadow,
+.soft-umami-shadow,
+.vibrant-shadow {
+  box-shadow: var(--shadow-rest) !important;
+}
+
+.chunky-border,
+.thick-border {
+  border: 1px solid var(--border-hairline) !important;
+}
+
+.chunky-shadow,
+.chunky-shadow-sm,
+.neo-shadow {
+  box-shadow: var(--shadow-rest) !important;
+}
+
+/* Guest & Auth inputs */
+body:not(.auth-page-active) .guest-scope header,
+body:not(.auth-page-active) .guest-scope main {
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+}
+
+body:not(.auth-page-active) .guest-scope input:not([type="checkbox"]):not([type="radio"]):not(.bg-transparent),
+body:not(.auth-page-active) .guest-scope textarea,
+body:not(.auth-page-active) .guest-scope select {
+  background-color: #ffffff;
+  border: 1px solid var(--border-input);
+  border-radius: var(--radius-md);
+}
+
+body:not(.auth-page-active) .guest-scope input:focus,
+body:not(.auth-page-active) .guest-scope textarea:focus,
+body:not(.auth-page-active) .guest-scope select:focus {
+  outline: none;
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 3px rgba(176, 47, 0, 0.12);
+}
+
+.auth-page {
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+}
+
+.auth-page input:not([type="checkbox"]):not([type="radio"]):not(.bg-transparent) {
+  border-radius: var(--radius-md);
+  transition: border-color var(--fm-m-in) var(--fm-ease), box-shadow var(--fm-m-in) var(--fm-ease);
+}
+
+.auth-page input:not([type="checkbox"]):not([type="radio"]):not(.bg-transparent):focus {
+  outline: none;
+  border-color: var(--brand-primary) !important;
+  box-shadow: 0 0 0 3px rgba(176, 47, 0, 0.12) !important;
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: #D6CBC0;
+  border-radius: 9999px;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #B8ABA0;
+}
+
+.jagged-border::after,
+.ticket-edge,
+.ticket-jagged {
+  clip-path: none !important;
+}

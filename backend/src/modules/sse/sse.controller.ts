@@ -1,44 +1,62 @@
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
+import { getCookie } from 'hono/cookie';
 import { db } from '@foodmart/database';
-import { verifyAccessToken } from '../../lib/jwt';
+import { verifyAccessToken, TokenPayload } from '../../lib/jwt';
 import { addConnection, removeConnection } from '../../lib/sse';
+import { verifyOrderAccessKey } from '../../lib/orderAccess';
+import { redis } from '../../config/redis';
 
 const router = new Hono();
 
-// Helper to authenticate user from headers or query token (very important for EventSource browser compatibility)
-function authenticate(c: any) {
+// Helper to authenticate user from single-use SSE ticket, headers, HttpOnly cookies, or legacy query token
+async function authenticate(c: any, preferredCookie: 'staff_token' | 'foodmood_token' = 'staff_token'): Promise<TokenPayload | null> {
+  const ticket = c.req.query('ticket') || '';
+  if (ticket) {
+    const key = `sse_ticket:${ticket}`;
+    const raw = await redis.get(key);
+    if (raw) {
+      await redis.del(key);
+      try {
+        return JSON.parse(raw) as TokenPayload;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+
   const authHeader = c.req.header('Authorization');
   let token = '';
 
   if (authHeader && authHeader.startsWith('Bearer ')) {
     token = authHeader.split(' ')[1];
   } else {
-    token = c.req.query('token') || '';
+    token =
+      getCookie(c, preferredCookie) ||
+      getCookie(c, 'staff_token') ||
+      getCookie(c, 'foodmood_token') ||
+      c.req.query('token') ||
+      '';
   }
 
   if (!token) return null;
 
   try {
     return verifyAccessToken(token);
-  } catch (err) {
+  } catch {
     return null;
   }
 }
 
 // ─────────────────────────────────────────────
-// GET /sse/table/:sessionId (Customer stream)
+// GET /sse/table/:sessionId (Customer / Guest stream)
 // ─────────────────────────────────────────────
 router.get('/table/:sessionId', async (c) => {
   const sessionId = c.req.param('sessionId');
-  const payload = authenticate(c);
+  const payload = await authenticate(c, 'foodmood_token');
+  const guestToken = c.req.query('guestToken') || c.req.header('X-Guest-Token') || '';
 
-  if (!payload) {
-    c.status(401);
-    return c.json({ success: false, message: 'Unauthorized: Invalid token' });
-  }
-
-  // Verify that the table session exists and belongs to the customer
   const session = await db.tableSession.findUnique({
     where: { id: sessionId },
   });
@@ -48,7 +66,10 @@ router.get('/table/:sessionId', async (c) => {
     return c.json({ success: false, message: 'Table session not found' });
   }
 
-  if (session.customerId !== payload.userId) {
+  const authorizedByCustomer = Boolean(payload && session.customerId && session.customerId === payload.userId);
+  const authorizedByGuest = Boolean(guestToken && session.guestToken === guestToken);
+
+  if (!authorizedByCustomer && !authorizedByGuest) {
     c.status(403);
     return c.json({ success: false, message: 'Forbidden: You do not own this session stream' });
   }
@@ -57,31 +78,28 @@ router.get('/table/:sessionId', async (c) => {
     const connectionKey = `table:${sessionId}`;
     addConnection(connectionKey, stream);
 
-    // Send initial connected message
     await stream.writeSSE({
       event: 'CONNECTED',
       data: JSON.stringify({ sessionId, status: session.status }),
     });
 
-    // Send keepalive ping every 30 seconds
-    const pingInterval = setInterval(async () => {
-      try {
-        await stream.writeSSE({ event: 'PING', data: '{}' });
-      } catch (err) {
-        console.error(`[SSE] Ping failed on table:${sessionId}`, err);
-      }
-    }, 30000);
+    await new Promise<void>((resolve) => {
+      const pingInterval = setInterval(async () => {
+        try {
+          await stream.writeSSE({ event: 'PING', data: '{}' });
+        } catch {
+          clearInterval(pingInterval);
+          removeConnection(connectionKey, stream);
+          resolve();
+        }
+      }, 25000);
 
-    stream.onAbort(() => {
-      clearInterval(pingInterval);
-      removeConnection(connectionKey, stream);
-      console.log(`[SSE] Customer client disconnected from table:${sessionId}`);
+      stream.onAbort(() => {
+        clearInterval(pingInterval);
+        removeConnection(connectionKey, stream);
+        resolve();
+      });
     });
-
-    // Keep loop running to prevent stream closure
-    while (true) {
-      await new Promise((resolve) => setTimeout(resolve, 60000));
-    }
   });
 });
 
@@ -90,14 +108,13 @@ router.get('/table/:sessionId', async (c) => {
 // ─────────────────────────────────────────────
 router.get('/restaurant/:restaurantId', async (c) => {
   const restaurantId = c.req.param('restaurantId');
-  const payload = authenticate(c);
+  const payload = await authenticate(c, 'staff_token');
 
   if (!payload) {
     c.status(401);
-    return c.json({ success: false, message: 'Unauthorized: Invalid token' });
+    return c.json({ success: false, message: 'Unauthorized: Invalid or expired stream credentials' });
   }
 
-  // Verify that user is staff at this restaurant
   const staff = await db.staff.findUnique({
     where: { id: payload.userId },
   });
@@ -111,31 +128,28 @@ router.get('/restaurant/:restaurantId', async (c) => {
     const connectionKey = `restaurant:${restaurantId}`;
     addConnection(connectionKey, stream);
 
-    // Send initial connected message
     await stream.writeSSE({
       event: 'CONNECTED',
       data: JSON.stringify({ restaurantId, role: staff.role }),
     });
 
-    // Send keepalive ping every 30 seconds
-    const pingInterval = setInterval(async () => {
-      try {
-        await stream.writeSSE({ event: 'PING', data: '{}' });
-      } catch (err) {
-        console.error(`[SSE] Ping failed on restaurant:${restaurantId}`, err);
-      }
-    }, 30000);
+    await new Promise<void>((resolve) => {
+      const pingInterval = setInterval(async () => {
+        try {
+          await stream.writeSSE({ event: 'PING', data: '{}' });
+        } catch {
+          clearInterval(pingInterval);
+          removeConnection(connectionKey, stream);
+          resolve();
+        }
+      }, 25000);
 
-    stream.onAbort(() => {
-      clearInterval(pingInterval);
-      removeConnection(connectionKey, stream);
-      console.log(`[SSE] Staff client disconnected from restaurant:${restaurantId}`);
+      stream.onAbort(() => {
+        clearInterval(pingInterval);
+        removeConnection(connectionKey, stream);
+        resolve();
+      });
     });
-
-    // Keep loop running to prevent stream closure
-    while (true) {
-      await new Promise((resolve) => setTimeout(resolve, 60000));
-    }
   });
 });
 
@@ -144,14 +158,9 @@ router.get('/restaurant/:restaurantId', async (c) => {
 // ─────────────────────────────────────────────
 router.get('/takeaway/:orderId', async (c) => {
   const orderId = c.req.param('orderId');
-  const payload = authenticate(c);
+  const payload = await authenticate(c, 'foodmood_token');
+  const orderKey = c.req.query('key') || c.req.query('guestToken') || '';
 
-  if (!payload) {
-    c.status(401);
-    return c.json({ success: false, message: 'Unauthorized: Invalid token' });
-  }
-
-  // Verify that the order exists and belongs to the customer
   const order = await db.order.findUnique({
     where: { id: orderId },
   });
@@ -161,40 +170,45 @@ router.get('/takeaway/:orderId', async (c) => {
     return c.json({ success: false, message: 'Takeaway order not found' });
   }
 
-  if (order.customerId !== payload.userId) {
-    c.status(403);
-    return c.json({ success: false, message: 'Forbidden: You do not own this takeaway order' });
+  const authorizedByKey = verifyOrderAccessKey(orderId, orderKey);
+  const authorizedByUser = Boolean(
+    payload && (order.customerId === payload.userId || payload.restaurantId === order.restaurantId)
+  );
+
+  if (!authorizedByKey && !authorizedByUser) {
+    c.status(payload ? 403 : 401);
+    return c.json({
+      success: false,
+      message: payload ? 'Forbidden: You do not own this takeaway order' : 'Unauthorized',
+    });
   }
 
   return streamSSE(c, async (stream) => {
     const connectionKey = `takeaway:${orderId}`;
     addConnection(connectionKey, stream);
 
-    // Send initial connected message
     await stream.writeSSE({
       event: 'CONNECTED',
       data: JSON.stringify({ orderId, status: order.status, tokenNumber: order.tokenNumber }),
     });
 
-    // Send keepalive ping every 30 seconds
-    const pingInterval = setInterval(async () => {
-      try {
-        await stream.writeSSE({ event: 'PING', data: '{}' });
-      } catch (err) {
-        console.error(`[SSE] Ping failed on takeaway:${orderId}`, err);
-      }
-    }, 30000);
+    await new Promise<void>((resolve) => {
+      const pingInterval = setInterval(async () => {
+        try {
+          await stream.writeSSE({ event: 'PING', data: '{}' });
+        } catch {
+          clearInterval(pingInterval);
+          removeConnection(connectionKey, stream);
+          resolve();
+        }
+      }, 25000);
 
-    stream.onAbort(() => {
-      clearInterval(pingInterval);
-      removeConnection(connectionKey, stream);
-      console.log(`[SSE] Customer client disconnected from takeaway:${orderId}`);
+      stream.onAbort(() => {
+        clearInterval(pingInterval);
+        removeConnection(connectionKey, stream);
+        resolve();
+      });
     });
-
-    // Keep loop running to prevent stream closure
-    while (true) {
-      await new Promise((resolve) => setTimeout(resolve, 60000));
-    }
   });
 });
 

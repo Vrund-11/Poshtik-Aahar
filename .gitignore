@@ -4,6 +4,12 @@ node_modules/
 
 # testing
 coverage/
+test-results/
+playwright-report/
+
+# local runtime uploads & turbo cache
+.turbo/
+uploads/
 
 # next.js
 .next/

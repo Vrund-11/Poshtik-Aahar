@@ -9,11 +9,12 @@ export interface TokenPayload {
   jti?: string;
   name?: string;
   restaurantId?: string;
+  impersonatedBy?: string;
 }
 
-export const signAccessToken = (payload: TokenPayload): string => {
+export const signAccessToken = (payload: TokenPayload, expiresIn?: string): string => {
   return jwt.sign({ ...payload, jti: crypto.randomUUID() }, env.JWT_ACCESS_SECRET, {
-    expiresIn: env.JWT_ACCESS_EXPIRY as any,
+    expiresIn: (expiresIn || env.JWT_ACCESS_EXPIRY) as any,
   });
 };
 
