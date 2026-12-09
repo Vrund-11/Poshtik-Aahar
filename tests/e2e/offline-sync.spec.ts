@@ -39,10 +39,18 @@ test.describe('Offline POS Sync Recovery, Dead-Letter Protection & Legal Routes'
     await expect(firstDishBtn).toBeVisible({ timeout: 15000 });
     await page.waitForTimeout(800);
 
-    // 2. Go offline, add a takeaway dish, and send KOT -> queues in IndexedDB
+    // 2. Disable auto-print for headless browser, go offline, add a takeaway dish (with modifier modal if present), and send KOT
+    const autoPrintBtn = page.getByRole('button', { name: /Auto-Print KOT: ON/i });
+    if (await autoPrintBtn.isVisible().catch(() => false)) {
+      await autoPrintBtn.click();
+    }
     await context.setOffline(true);
     await page.getByRole('button', { name: /Takeaway \/ Parcel/i }).click();
     await firstDishBtn.click();
+    const addToKotModalBtn = page.getByRole('button', { name: /^Add to KOT$/i });
+    if (await addToKotModalBtn.isVisible({ timeout: 1500 }).catch(() => false)) {
+      await addToKotModalBtn.click();
+    }
     await page.getByRole('button', { name: /Send KOT to Kitchen/i }).click();
 
     await expect(page.locator('body')).toContainText(/Saved offline/i, { timeout: 10000 });
