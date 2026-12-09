@@ -1,0 +1,13 @@
+{
+  "name": "PostiKK Aaharr Partner POS",
+  "short_name": "PostiKK Aaharr POS",
+  "description": "Counter POS, Kitchen Display (KDS), GST Billing & Floor Management",
+  "id": "/manager",
+  "start_url": "/manager",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#ffffff",
+  "theme_color": "#b02f00",
+  "icons": []
+}

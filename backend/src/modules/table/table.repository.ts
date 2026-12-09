@@ -1,6 +1,14 @@
 import { db } from '@foodmart/database';
+import { formatInvoiceNumber } from '../../lib/invoice';
 
 export class TableRepository {
+  static async findSessionByIdempotencyKey(key: string) {
+    return db.tableSession.findUnique({
+      where: { clientIdempotencyKey: key },
+      include: { customer: true },
+    });
+  }
+
   static async findUniqueTable(tableId: string) {
     return db.table.findUnique({
       where: { id: tableId },
@@ -19,8 +27,11 @@ export class TableRepository {
   }
 
   static async findTableByQrCode(qrCode: string) {
-    return db.table.findUnique({
-      where: { qrCode },
+    const clean = qrCode.trim();
+    return db.table.findFirst({
+      where: {
+        OR: [{ qrCode: clean }, { shortCode: clean.toUpperCase() }],
+      },
       include: {
         floor: {
           include: {
@@ -35,11 +46,27 @@ export class TableRepository {
     });
   }
 
+  static async upsertGuestCustomer(name: string, phone: string) {
+    const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+    return db.customer.upsert({
+      where: { phone: cleanPhone },
+      update: { name },
+      create: {
+        name,
+        phone: cleanPhone,
+        isActive: true,
+      },
+    });
+  }
+
   static async createTableSession(data: {
     tableId: string;
-    customerId: string;
+    customerId?: string | null;
+    guestName?: string | null;
+    guestPhone?: string | null;
     verifyCode: string;
-    status: 'PENDING_VERIFICATION';
+    status: 'PENDING_VERIFICATION' | 'ACTIVE';
+    verifiedAt?: Date | null;
   }) {
     return db.tableSession.create({
       data,
@@ -79,12 +106,61 @@ export class TableRepository {
     });
   }
 
-  static async updateSessionStatus(id: string, status: 'ACTIVE' | 'BILL_REQUESTED' | 'PAYMENT_PENDING' | 'CLOSED') {
+  static async findPendingVerifications(restaurantId: string) {
+    return db.tableSession.findMany({
+      where: {
+        status: 'PENDING_VERIFICATION',
+        table: {
+          floor: {
+            branch: {
+              restaurantId,
+            },
+          },
+        },
+      },
+      include: {
+        table: {
+          include: {
+            floor: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  static async updateSessionStatus(
+    id: string,
+    status: 'ACTIVE' | 'BILL_REQUESTED' | 'PAYMENT_PENDING' | 'CLOSED'
+  ) {
     return db.tableSession.update({
       where: { id },
       data: {
         status,
         ...(status === 'ACTIVE' ? { verifiedAt: new Date() } : {}),
+      },
+    });
+  }
+
+  static async updateVerifyCode(sessionId: string, verifyCode: string) {
+    return db.tableSession.update({
+      where: { id: sessionId },
+      data: { verifyCode },
+    });
+  }
+
+  static async updateSessionGuest(
+    id: string,
+    guestName: string,
+    guestPhone: string,
+    customerId?: string | null
+  ) {
+    return db.tableSession.update({
+      where: { id },
+      data: {
+        guestName,
+        guestPhone,
+        ...(customerId ? { customerId } : {}),
       },
     });
   }
@@ -104,7 +180,11 @@ export class TableRepository {
           include: {
             floor: {
               include: {
-                branch: true,
+                branch: {
+                  include: {
+                    restaurant: true,
+                  },
+                },
               },
             },
           },
@@ -125,9 +205,46 @@ export class TableRepository {
               },
             },
           },
-          orderBy: { createdAt: 'desc' },
+          orderBy: { createdAt: 'asc' },
         },
         payment: true,
+        billPayments: true,
+      },
+    });
+  }
+
+  static async getSessionByBillToken(billToken: string) {
+    return db.tableSession.findUnique({
+      where: { billToken },
+      include: {
+        table: {
+          include: {
+            floor: {
+              include: {
+                branch: {
+                  include: {
+                    restaurant: true,
+                  },
+                },
+              },
+            },
+          },
+        },
+        customer: {
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+          },
+        },
+        orders: {
+          where: { status: { not: 'CANCELLED' } },
+          include: {
+            items: true,
+          },
+          orderBy: { createdAt: 'asc' },
+        },
+        billPayments: true,
       },
     });
   }
@@ -138,7 +255,69 @@ export class TableRepository {
         sessionId,
         status: { not: 'CANCELLED' },
       },
+      include: {
+        items: {
+          include: {
+            menuItem: { select: { categoryId: true } },
+          },
+        },
+      },
     });
+  }
+
+  static async getGrowthDiscountContext(restaurantId: string, customerId?: string | null) {
+    const [offers, tierConfig, profile] = await Promise.all([
+      db.offer.findMany({ where: { restaurantId, isActive: true } }),
+      db.tierConfig.findUnique({ where: { restaurantId } }),
+      customerId
+        ? db.customerRestaurantProfile.findUnique({
+            where: { restaurantId_customerId: { restaurantId, customerId } },
+          })
+        : Promise.resolve(null),
+    ]);
+    return { offers, tierConfig, profile };
+  }
+
+  static async recordCustomerVisitAndOfferUsage(params: {
+    restaurantId: string;
+    customerId?: string | null;
+    grandTotal: number;
+    appliedOfferId?: string | null;
+  }) {
+    const { restaurantId, customerId, grandTotal, appliedOfferId } = params;
+    const ops: Promise<any>[] = [];
+
+    if (appliedOfferId) {
+      ops.push(
+        db.offer.update({
+          where: { id: appliedOfferId },
+          data: { ordersApplied: { increment: 1 } },
+        })
+      );
+    }
+
+    if (customerId) {
+      ops.push(
+        db.customerRestaurantProfile.upsert({
+          where: { restaurantId_customerId: { restaurantId, customerId } },
+          update: {
+            visitsCount: { increment: 1 },
+            stampsCount: { increment: 1 },
+            totalSpend: { increment: grandTotal },
+            lastVisitAt: new Date(),
+          },
+          create: {
+            restaurantId,
+            customerId,
+            visitsCount: 1,
+            stampsCount: 1,
+            totalSpend: grandTotal,
+          },
+        })
+      );
+    }
+
+    if (ops.length > 0) await Promise.all(ops);
   }
 
   static async getTaxConfig(restaurantId: string) {
@@ -150,77 +329,400 @@ export class TableRepository {
   static async findStaff(id: string) {
     return db.staff.findUnique({
       where: { id },
+      include: {
+        restaurant: {
+          select: { rolePermissions: true },
+        },
+      },
     });
   }
 
-  static async closeSessionTransaction(
-    sessionId: string,
-    tableId: string,
-    totalAmount: string | number,
-    restaurantId: string,
-    customerId: string,
-    staffId: string
-  ) {
+  static async closeSessionTransaction(params: {
+    sessionId: string;
+    tableId: string;
+    restaurantId: string;
+    customerId?: string | null;
+    staffId: string;
+    discountAmount: number;
+    serviceCharge: number;
+    cgstAmount: number;
+    sgstAmount: number;
+    roundOff: number;
+    grandTotal: number;
+    appliedRewardCodeId?: string | null;
+    appliedRewardLabel?: string | null;
+    loyaltyPointsUsed?: number;
+    clientIdempotencyKey?: string;
+    payments: Array<{ amount: number; method: 'CASH' | 'UPI' | 'CARD'; reference?: string }>;
+  }) {
+    const {
+      sessionId,
+      tableId,
+      restaurantId,
+      customerId,
+      staffId,
+      discountAmount,
+      serviceCharge,
+      cgstAmount,
+      sgstAmount,
+      roundOff,
+      grandTotal,
+      appliedRewardCodeId,
+      appliedRewardLabel,
+      loyaltyPointsUsed,
+      clientIdempotencyKey,
+      payments,
+    } = params;
+
     return db.$transaction(async (tx) => {
-      // 1. Update table session to CLOSED
-      await tx.tableSession.update({
-        where: { id: sessionId },
+      // Atomic conditional claim prevents concurrent cashier double-clicks from bumping invoiceSeq twice
+      const claimed = await tx.tableSession.updateMany({
+        where: { id: sessionId, status: { not: 'CLOSED' } },
         data: {
           status: 'CLOSED',
           closedAt: new Date(),
         },
       });
 
-      // 2. Reset Table status to AVAILABLE
+      if (claimed.count === 0) {
+        const existing = await tx.tableSession.findUniqueOrThrow({
+          where: { id: sessionId },
+          select: { invoiceNumber: true, billToken: true, grandTotal: true },
+        });
+        return {
+          alreadyClosed: true,
+          invoiceNumber: existing.invoiceNumber || '',
+          billToken: existing.billToken,
+          grandTotal: Number(existing.grandTotal || 0),
+        };
+      }
+
+      const updatedRestaurant = await tx.restaurant.update({
+        where: { id: restaurantId },
+        data: { invoiceSeq: { increment: 1 } },
+      });
+
+      const invoiceNumber = formatInvoiceNumber(updatedRestaurant.invoicePrefix, updatedRestaurant.invoiceSeq);
+
+      const closedSession = await tx.tableSession.update({
+        where: { id: sessionId },
+        data: {
+          invoiceNumber,
+          discountAmount,
+          serviceCharge,
+          cgstAmount,
+          sgstAmount,
+          roundOff,
+          grandTotal,
+          ...(appliedRewardCodeId !== undefined ? { appliedRewardCodeId } : {}),
+          ...(appliedRewardLabel !== undefined ? { appliedRewardLabel } : {}),
+          ...(loyaltyPointsUsed !== undefined ? { loyaltyPointsUsed } : {}),
+          ...(clientIdempotencyKey ? { clientIdempotencyKey } : {}),
+        },
+      });
+
       await tx.table.update({
         where: { id: tableId },
         data: { status: 'AVAILABLE' },
       });
 
-      // 3. Create SessionPayment record
-      await tx.sessionPayment.create({
-        data: {
+      const primaryMethod = payments[0]?.method || 'UPI';
+      await tx.sessionPayment.upsert({
+        where: { sessionId },
+        update: {
+          totalAmount: grandTotal,
+          method: primaryMethod,
+          status: 'CONFIRMED',
+          confirmedAt: new Date(),
+          confirmedBy: staffId,
+        },
+        create: {
           sessionId,
-          totalAmount,
-          method: 'UPI', // Default to UPI for confirmation
+          totalAmount: grandTotal,
+          method: primaryMethod,
           status: 'CONFIRMED',
           confirmedAt: new Date(),
           confirmedBy: staffId,
         },
       });
 
-      // 4. Calculate and award loyalty points
-      const loyaltyConfig = await tx.loyaltyConfig.findUnique({
-        where: { restaurantId },
-      });
+      if (payments.length > 0) {
+        await tx.billPayment.createMany({
+          data: payments.map((p) => ({
+            sessionId,
+            amount: p.amount,
+            method: p.method,
+            reference: p.reference,
+            confirmedBy: staffId,
+          })),
+        });
+      }
 
-      if (loyaltyConfig && loyaltyConfig.isActive) {
-        const rate = Number(loyaltyConfig.pointsPerHundred);
-        const pointsEarned = (Number(totalAmount) / 100) * rate;
+      if (customerId) {
+        const loyaltyConfig = await tx.loyaltyConfig.findUnique({
+          where: { restaurantId },
+        });
 
-        if (pointsEarned > 0) {
-          const loyaltyAccount = await tx.loyaltyAccount.upsert({
-            where: { customerId },
-            update: {
-              totalPoints: { increment: pointsEarned },
-            },
-            create: {
-              customerId,
-              totalPoints: pointsEarned,
-            },
-          });
+        if (loyaltyConfig && loyaltyConfig.isActive) {
+          const rate = Number(loyaltyConfig.pointsPerHundred);
+          const pointsEarned = (Number(grandTotal) / 100) * rate;
 
-          await tx.loyaltyTransaction.create({
-            data: {
-              accountId: loyaltyAccount.id,
-              restaurantId,
-              points: pointsEarned,
-              type: 'EARNED',
-              description: `Earned from Dine-in Session #${sessionId}`,
-            },
-          });
+          if (pointsEarned > 0) {
+            const loyaltyAccount = await tx.loyaltyAccount.upsert({
+              where: { customerId },
+              update: {
+                totalPoints: { increment: pointsEarned },
+              },
+              create: {
+                customerId,
+                totalPoints: pointsEarned,
+              },
+            });
+
+            await tx.loyaltyTransaction.create({
+              data: {
+                accountId: loyaltyAccount.id,
+                restaurantId,
+                points: pointsEarned,
+                type: 'EARNED',
+                description: `Earned from Invoice ${invoiceNumber}`,
+              },
+            });
+          }
         }
       }
+
+      return { alreadyClosed: false, invoiceNumber, billToken: closedSession.billToken, grandTotal };
     });
+  }
+
+  static async transferTableTransaction(sessionId: string, sourceTableId: string, targetTableId: string) {
+    return db.$transaction(async (tx) => {
+      const sourceTable = await tx.table.findUnique({ where: { id: sourceTableId } });
+      const targetTable = await tx.table.findUnique({ where: { id: targetTableId } });
+
+      if (!sourceTable || !targetTable) {
+        throw new Error('Source or target table not found');
+      }
+      if (targetTable.status !== 'AVAILABLE') {
+        throw new Error(`Target Table ${targetTable.number} is not available`);
+      }
+
+      await tx.tableSession.update({
+        where: { id: sessionId },
+        data: { tableId: targetTableId },
+      });
+
+      await tx.table.update({
+        where: { id: sourceTableId },
+        data: { status: 'AVAILABLE' },
+      });
+
+      const updatedTarget = await tx.table.update({
+        where: { id: targetTableId },
+        data: { status: sourceTable.status === 'AVAILABLE' ? 'SEATED' : sourceTable.status },
+      });
+
+      return { sourceTable, targetTable: updatedTarget };
+    });
+  }
+
+  static async mergeTablesTransaction(sourceSessionId: string, targetSessionId: string) {
+    if (sourceSessionId === targetSessionId) {
+      throw new Error('Source and target sessions must be different');
+    }
+
+    return db.$transaction(async (tx) => {
+      const [source, target] = await Promise.all([
+        tx.tableSession.findUnique({
+          where: { id: sourceSessionId },
+          include: { table: { include: { floor: { include: { branch: true } } } } },
+        }),
+        tx.tableSession.findUnique({
+          where: { id: targetSessionId },
+          include: { table: { include: { floor: { include: { branch: true } } } } },
+        }),
+      ]);
+
+      if (!source || source.status === 'CLOSED' || !target || target.status === 'CLOSED') {
+        throw new Error('Both table sessions must be open to merge');
+      }
+
+      if (source.table.floor.branch.restaurantId !== target.table.floor.branch.restaurantId) {
+        throw new Error('Forbidden: Cannot merge tables across restaurants');
+      }
+
+      await tx.order.updateMany({
+        where: { sessionId: sourceSessionId },
+        data: { sessionId: targetSessionId },
+      });
+
+      await tx.serviceRequest.updateMany({
+        where: { sessionId: sourceSessionId },
+        data: { sessionId: targetSessionId, tableNumber: target.table.number },
+      });
+
+      await tx.tableSession.update({
+        where: { id: sourceSessionId },
+        data: { status: 'CLOSED', closedAt: new Date() },
+      });
+
+      await tx.table.update({
+        where: { id: source.tableId },
+        data: { status: 'AVAILABLE' },
+      });
+
+      return { source, target };
+    });
+  }
+
+  static async findServiceRequestById(reqId: string) {
+    return db.serviceRequest.findUnique({
+      where: { id: reqId },
+    });
+  }
+
+  static async findOrderByBillToken(billToken: string) {
+    return db.order.findUnique({
+      where: { billToken },
+      include: {
+        items: true,
+        payment: true,
+        customer: { select: { id: true, name: true, phone: true } },
+      },
+    });
+  }
+
+  static async findRestaurantWithBranch(restaurantId: string) {
+    return db.restaurant.findUnique({
+      where: { id: restaurantId },
+      include: { branches: { take: 1, orderBy: { createdAt: 'asc' } } },
+    });
+  }
+
+  static async createServiceRequest(data: {
+    restaurantId: string;
+    sessionId: string;
+    tableNumber: number;
+    type: 'CALL_WAITER' | 'WATER' | 'BRING_BILL' | 'CLEAN_TABLE';
+    note?: string;
+  }) {
+    return db.serviceRequest.create({ data });
+  }
+
+  static async getPendingServiceRequests(restaurantId: string) {
+    return db.serviceRequest.findMany({
+      where: {
+        restaurantId,
+        status: { in: ['PENDING', 'ACKNOWLEDGED'] },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  static async resolveServiceRequest(reqId: string, staffId: string) {
+    return db.serviceRequest.update({
+      where: { id: reqId },
+      data: {
+        status: 'RESOLVED',
+        resolvedBy: staffId,
+        resolvedAt: new Date(),
+      },
+    });
+  }
+
+  static async getDailyZReport(restaurantId: string, startDate: Date, endDate: Date) {
+    const [closedSessions, takeawayOrders, allOrders] = await Promise.all([
+      db.tableSession.findMany({
+        where: {
+          status: 'CLOSED',
+          closedAt: { gte: startDate, lte: endDate },
+          table: { floor: { branch: { restaurantId } } },
+        },
+        include: {
+          billPayments: true,
+        },
+      }),
+      db.order.findMany({
+        where: {
+          restaurantId,
+          type: 'TAKEAWAY',
+          status: { not: 'CANCELLED' },
+          createdAt: { gte: startDate, lte: endDate },
+        },
+        include: { payment: true },
+      }),
+      db.order.findMany({
+        where: {
+          restaurantId,
+          createdAt: { gte: startDate, lte: endDate },
+        },
+      }),
+    ]);
+
+    let cashTotal = 0;
+    let upiTotal = 0;
+    let cardTotal = 0;
+    let discountTotal = 0;
+    let serviceChargeTotal = 0;
+    let cgstTotal = 0;
+    let sgstTotal = 0;
+    let dineInRevenue = 0;
+
+    for (const s of closedSessions) {
+      dineInRevenue += Number(s.grandTotal);
+      discountTotal += Number(s.discountAmount);
+      serviceChargeTotal += Number(s.serviceCharge);
+      cgstTotal += Number(s.cgstAmount);
+      sgstTotal += Number(s.sgstAmount);
+
+      for (const p of s.billPayments) {
+        const amt = Number(p.amount);
+        if (p.method === 'CASH') cashTotal += amt;
+        else if (p.method === 'UPI') upiTotal += amt;
+        else if (p.method === 'CARD') cardTotal += amt;
+      }
+    }
+
+    let takeawayRevenue = 0;
+    for (const o of takeawayOrders) {
+      const amt = Number(o.totalAmount);
+      takeawayRevenue += amt;
+      cgstTotal += Number(o.cgstAmount);
+      sgstTotal += Number(o.sgstAmount);
+
+      if (o.payment && o.payment.status === 'CONFIRMED') {
+        if (o.payment.method === 'CASH') cashTotal += amt;
+        else if (o.payment.method === 'UPI') upiTotal += amt;
+        else if (o.payment.method === 'CARD') cardTotal += amt;
+      }
+    }
+
+    const activeOrdersCount = allOrders.filter((o) => o.status !== 'CANCELLED').length;
+    const voidedOrdersCount = allOrders.filter((o) => o.status === 'CANCELLED').length;
+
+    return {
+      date: startDate.toISOString().slice(0, 10),
+      totalRevenue: Number((dineInRevenue + takeawayRevenue).toFixed(2)),
+      dineInRevenue: Number(dineInRevenue.toFixed(2)),
+      takeawayRevenue: Number(takeawayRevenue.toFixed(2)),
+      paymentBreakdown: {
+        CASH: Number(cashTotal.toFixed(2)),
+        UPI: Number(upiTotal.toFixed(2)),
+        CARD: Number(cardTotal.toFixed(2)),
+      },
+      taxSummary: {
+        cgst: Number(cgstTotal.toFixed(2)),
+        sgst: Number(sgstTotal.toFixed(2)),
+        totalGst: Number((cgstTotal + sgstTotal).toFixed(2)),
+        serviceCharge: Number(serviceChargeTotal.toFixed(2)),
+        discounts: Number(discountTotal.toFixed(2)),
+      },
+      counts: {
+        closedTables: closedSessions.length,
+        totalOrders: activeOrdersCount,
+        voidedOrders: voidedOrdersCount,
+      },
+    };
   }
 }

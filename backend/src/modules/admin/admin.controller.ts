@@ -4,11 +4,35 @@ import { zValidator } from '@hono/zod-validator';
 import crypto from 'crypto';
 
 import { db } from '@foodmart/database';
-import { createRestaurantSchema, updateRestaurantSchema } from '@foodmart/shared';
+import {
+  createRestaurantSchema,
+  updateRestaurantSchema,
+  menuCategorySchema,
+  menuItemSchema,
+  floorSchema,
+  tableSchema,
+} from '@foodmart/shared';
 import { authMiddleware } from '../../middleware/auth';
 import { rbacMiddleware } from '../../middleware/rbac';
 import { hashPassword } from '../../lib/password';
+import { signAccessToken } from '../../lib/jwt';
+import { setAccessTokenCookie } from '../../lib/cookie';
+import { redis } from '../../config/redis';
+import { publish } from '../../lib/sse';
 import { env } from '../../config/env';
+import { generateUniqueTableShortCode, ensureTablesHaveShortCodes } from '../../lib/tableCodes';
+import { uploadToR2, validateImageMagicBytes } from '../../lib/r2';
+import {
+  commitImportedMenu,
+  extractMenuFromMedia,
+  getOrCreateMainMenuId,
+  importedMenuSchema,
+  MAX_MENU_IMAGE_BYTES,
+  MAX_MENU_PDF_BYTES,
+  MenuImportError,
+  parseUniversalMenuInput,
+  resolveBatchMenuPhotos,
+} from '../owner/menuImport.service';
 
 const router = new Hono();
 
@@ -117,6 +141,7 @@ router.post('/restaurants', zValidator('json', createRestaurantSchema), async (c
         phone: body.ownerPhone,
         passwordHash,
         role: 'OWNER',
+        mustChangePassword: true,
       },
     });
 
@@ -162,10 +187,10 @@ router.post('/restaurants', zValidator('json', createRestaurantSchema), async (c
       body: JSON.stringify({
         from: env.RESEND_FROM || 'noreply@foodmart.com',
         to: body.ownerEmail,
-        subject: 'Welcome to Foodmart! Your Owner Credentials',
+        subject: 'Welcome to PostiKK Aaharr! Your Owner Credentials',
         html: `
           <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #eee; border-radius: 10px;">
-            <h2 style="color: #4f46e5;">Welcome to Foodmart Restaurant OS</h2>
+            <h2 style="color: #4f46e5;">Welcome to PostiKK Aaharr Restaurant OS</h2>
             <p>Hello ${body.ownerName},</p>
             <p>Your restaurant <strong>${body.name}</strong> has been successfully registered on our platform.</p>
             <p>Here are your owner dashboard login credentials:</p>
@@ -264,7 +289,21 @@ router.get('/restaurants/:id', async (c) => {
   const restaurant = await db.restaurant.findUnique({
     where: { id },
     include: {
-      staff: true,
+      staff: {
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          phone: true,
+          role: true,
+          isActive: true,
+          mustChangePassword: true,
+          permissionsOverride: true,
+          baseMonthlySalary: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: 'asc' },
+      },
       branches: true,
       photos: true,
       complaints: true,
@@ -290,13 +329,35 @@ router.get('/restaurants/:id', async (c) => {
   });
   const totalRevenue = orders.reduce((sum, o) => sum + Number(o.totalAmount), 0);
 
-  const ratingComplaints = await db.complaint.findMany({
-    where: { restaurantId: id, rating: { not: null } },
-    select: { rating: true },
-  });
-  const avgRating = ratingComplaints.length > 0
-    ? ratingComplaints.reduce((sum, comp) => sum + (comp.rating || 0), 0) / ratingComplaints.length
-    : 4.9;
+  const [ratingComplaints, dishRatingsAgg, prepOrders] = await Promise.all([
+    db.complaint.findMany({
+      where: { restaurantId: id, rating: { not: null } },
+      select: { rating: true },
+    }),
+    db.dishRating.aggregate({
+      where: { restaurantId: id },
+      _avg: { rating: true },
+      _count: { rating: true },
+    }),
+    db.order.findMany({
+      where: { restaurantId: id, status: { in: ['SERVED', 'DELIVERED'] } },
+      select: { createdAt: true, updatedAt: true },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    }),
+  ]);
+  const ratingSum =
+    ratingComplaints.reduce((s, c) => s + (c.rating || 0), 0) +
+    Number(dishRatingsAgg._avg.rating || 0) * dishRatingsAgg._count.rating;
+  const ratingTotal = ratingComplaints.length + dishRatingsAgg._count.rating;
+  const avgRating = ratingTotal > 0 ? Math.round((ratingSum / ratingTotal) * 10) / 10 : null;
+  const prepDurations = prepOrders
+    .map((o) => (o.updatedAt.getTime() - o.createdAt.getTime()) / 60000)
+    .filter((mins) => mins >= 1 && mins <= 120);
+  const avgPrepTime =
+    prepDurations.length > 0
+      ? Math.round(prepDurations.reduce((a, b) => a + b, 0) / prepDurations.length)
+      : null;
 
   const recentOrders = await db.order.findMany({
     where: { restaurantId: id },
@@ -320,15 +381,15 @@ router.get('/restaurants/:id', async (c) => {
       stats: {
         totalOrders,
         totalRevenue: Math.round(totalRevenue * 100) / 100,
-        avgRating: Math.round(avgRating * 10) / 10,
-        avgPrepTime: 18,
+        avgRating,
+        avgPrepTime,
       },
       recentOrders: recentOrders.map((o) => ({
         id: o.id,
         totalAmount: Number(o.totalAmount),
         createdAt: o.createdAt,
         status: o.status,
-        customerName: o.customer.name,
+        customerName: o.customer?.name || 'Guest',
         itemsSummary: o.items.map((i) => `${i.quantity}x ${i.name}`).join(', '),
       })),
     },
@@ -339,25 +400,48 @@ router.get('/restaurants/:id', async (c) => {
 // GET /admin/analytics
 // ─────────────────────────────────────────────
 router.get('/analytics', async (c) => {
-  const totalRestaurants = await db.restaurant.count();
-  
-  const activeRestaurants = await db.restaurant.count({
-    where: {
-      status: {
-        in: ['ACTIVE', 'TRIAL'],
-      },
-    },
-  });
+  const todayStart = new Date();
+  todayStart.setHours(0, 0, 0, 0);
 
-  const totalCustomers = await db.customer.count();
+  const [
+    totalRestaurants,
+    activeRestaurants,
+    totalCustomers,
+    totalActiveSessions,
+    todayOrders,
+    totalOrdersAllTime,
+    openComplaints,
+    planGroups,
+    paidInvoices,
+  ] = await Promise.all([
+    db.restaurant.count(),
+    db.restaurant.count({ where: { status: { in: ['ACTIVE', 'TRIAL'] } } }),
+    db.customer.count(),
+    db.tableSession.count({
+      where: { status: { in: ['ACTIVE', 'BILL_REQUESTED', 'PAYMENT_PENDING'] } },
+    }),
+    db.order.findMany({
+      where: { createdAt: { gte: todayStart }, status: { notIn: ['CANCELLED'] } },
+      select: { totalAmount: true },
+    }),
+    db.order.count({ where: { status: { notIn: ['CANCELLED'] } } }),
+    db.complaint.count({ where: { isResolved: false } }),
+    db.restaurant.groupBy({ by: ['plan'], _count: { _all: true } }),
+    db.subscriptionPayment.findMany({
+      where: { status: 'CONFIRMED' },
+      select: { amountInr: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    }),
+  ]);
 
-  const totalActiveSessions = await db.tableSession.count({
-    where: {
-      status: {
-        in: ['ACTIVE', 'BILL_REQUESTED', 'PAYMENT_PENDING'],
-      },
-    },
-  });
+  const todayGmv = Math.round(todayOrders.reduce((s, o) => s + Number(o.totalAmount), 0) * 100) / 100;
+  const planBreakdown: Record<string, number> = { TRIAL: 0, BASIC: 0, GROWTH: 0, SUSPENDED: 0 };
+  for (const g of planGroups) {
+    planBreakdown[g.plan] = g._count._all;
+  }
+  const saasRevenueTotal = Math.round(paidInvoices.reduce((s, p) => s + Number(p.amountInr), 0) * 100) / 100;
+  const estimatedMrr = (planBreakdown.GROWTH || 0) * 499;
 
   return c.json({
     success: true,
@@ -366,6 +450,14 @@ router.get('/analytics', async (c) => {
       activeRestaurants,
       totalCustomers,
       totalActiveSessions,
+      totalOrdersToday: todayOrders.length,
+      todayGmv,
+      totalOrdersAllTime,
+      openComplaints,
+      planBreakdown,
+      saasRevenueTotal,
+      estimatedMrr,
+      paidInvoicesCount: paidInvoices.length,
     },
   });
 });
@@ -561,6 +653,309 @@ router.patch('/customers/:id', async (c) => {
     message: `Customer account ${isActive ? 'activated' : 'deactivated'} successfully`,
     data: updated,
   });
+});
+
+// ─────────────────────────────────────────────
+// ADMIN MASTER CONTROL (OUTLETS, MENUS, TABLES, IMPERSONATION & SETTINGS)
+// ─────────────────────────────────────────────
+
+async function invalidateRestaurantMenuAndNotify(restaurantId: string) {
+  await redis.del(`menu:${restaurantId}`).catch(() => {});
+  publish(`restaurant:${restaurantId}`, 'MENU_UPDATED', { restaurantId });
+  publish(`menu:${restaurantId}`, 'MENU_UPDATED', { restaurantId });
+}
+
+router.post('/restaurants/:id/reset-owner-password', async (c) => {
+  const id = c.req.param('id');
+  const owner = await db.staff.findFirst({
+    where: { restaurantId: id, role: 'OWNER' },
+    select: { id: true, name: true, email: true, phone: true },
+  });
+  if (!owner) return c.json({ success: false, message: 'Owner account not found' }, 404);
+
+  const tempPassword = `FM-${crypto.randomBytes(3).toString('hex')}`;
+  const passwordHash = await hashPassword(tempPassword);
+  await db.staff.update({
+    where: { id: owner.id },
+    data: { passwordHash, mustChangePassword: true },
+  });
+
+  return c.json({
+    success: true,
+    message: 'Temporary owner password generated',
+    data: { tempPassword, ownerEmail: owner.email, ownerName: owner.name, ownerPhone: owner.phone },
+  });
+});
+
+router.post('/restaurants/:id/impersonate', async (c) => {
+  const id = c.req.param('id');
+  const adminUser = c.get('user');
+  const owner = await db.staff.findFirst({
+    where: { restaurantId: id, role: 'OWNER', isActive: true },
+    select: { id: true, name: true, email: true, role: true, restaurantId: true },
+  });
+  if (!owner) return c.json({ success: false, message: 'Active owner account not found' }, 404);
+
+  const token = signAccessToken(
+    {
+      userId: owner.id,
+      email: owner.email,
+      role: 'OWNER',
+      name: owner.name,
+      restaurantId: owner.restaurantId,
+      impersonatedBy: adminUser.userId,
+    },
+    '20m'
+  );
+
+  setAccessTokenCookie(c, 'staff_token', token, 20 * 60);
+
+  return c.json({
+    success: true,
+    accessToken: token,
+    user: {
+      id: owner.id,
+      name: owner.name,
+      email: owner.email,
+      role: 'OWNER',
+      restaurantId: owner.restaurantId,
+      impersonatedBy: adminUser.userId,
+    },
+  });
+});
+
+router.get('/restaurants/:id/menu', async (c) => {
+  const id = c.req.param('id');
+  const menuId = await getOrCreateMainMenuId(id);
+  const [categories, branches, invoices] = await Promise.all([
+    db.menuCategory.findMany({
+      where: { menuId },
+      include: { items: { orderBy: { sortOrder: 'asc' } } },
+      orderBy: { sortOrder: 'asc' },
+    }),
+    db.branch.findMany({
+      where: { restaurantId: id },
+      include: {
+        floors: {
+          orderBy: { sortOrder: 'asc' },
+          include: { tables: { orderBy: { number: 'asc' } } },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+    }),
+    db.subscriptionPayment.findMany({
+      where: { restaurantId: id },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    }),
+  ]);
+
+  const hydratedBranches = await Promise.all(
+    branches.map(async (b) => ({
+      ...b,
+      floors: await Promise.all(
+        b.floors.map(async (fl) => ({
+          ...fl,
+          tables: await ensureTablesHaveShortCodes(fl.tables),
+        }))
+      ),
+    }))
+  );
+
+  return c.json({
+    success: true,
+    data: {
+      categories: categories.map((cat) => ({
+        ...cat,
+        items: cat.items.map((item) => ({
+          ...item,
+          price: Number(item.price),
+          avgRating: Number(item.avgRating || 0),
+        })),
+      })),
+      branches: hydratedBranches,
+      invoices: invoices.map((inv) => ({ ...inv, amount: Number(inv.amountInr) })),
+    },
+  });
+});
+
+router.post('/restaurants/:id/menu/parse-paste', async (c) => {
+  const restaurantId = c.req.param('id');
+  try {
+    const body = await c.req.json();
+    const parsed = parseUniversalMenuInput(String(body?.rawText || ''));
+    const resolvePhotos = body?.resolvePhotos !== false;
+    const categories = resolvePhotos ? await resolveBatchMenuPhotos(restaurantId, parsed) : parsed;
+    return c.json({ success: true, data: { categories } });
+  } catch (err) {
+    if (err instanceof MenuImportError) return c.json({ success: false, message: err.message }, err.status as any);
+    return c.json({ success: false, message: 'Failed to parse pasted menu' }, 400);
+  }
+});
+
+router.post('/restaurants/:id/menu/import', async (c) => {
+  const restaurantId = c.req.param('id');
+  const contentType = c.req.header('content-type') || '';
+  try {
+    if (contentType.includes('application/json')) {
+      const json = await c.req.json();
+      const parsed = importedMenuSchema.safeParse(json);
+      if (!parsed.success) {
+        return c.json({ success: false, message: 'Invalid menu import payload' }, 400);
+      }
+      const menuId = await getOrCreateMainMenuId(restaurantId);
+      const result = await commitImportedMenu(menuId, parsed.data.categories, parsed.data.mode);
+      await invalidateRestaurantMenuAndNotify(restaurantId);
+      return c.json({
+        success: true,
+        message: `Imported ${result.createdItems} new, updated ${result.updatedItems} dishes`,
+        data: result,
+      });
+    }
+
+    const form = await c.req.parseBody();
+    const file = form.image || form.file;
+    if (!file || !(file instanceof File)) {
+      return c.json({ success: false, message: 'No menu image or PDF uploaded' }, 400);
+    }
+    if (file.size > MAX_MENU_PDF_BYTES) {
+      return c.json({ success: false, message: 'File exceeds 5MB limit' }, 400);
+    }
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const categories = await extractMenuFromMedia(buffer, restaurantId);
+    if (String(form.preview || '').toLowerCase() === 'true') {
+      return c.json({ success: true, data: { preview: true, categories } });
+    }
+    const mode = String(form.mode || 'ADD_ONLY') === 'UPSERT' ? 'UPSERT' : 'ADD_ONLY';
+    const menuId = await getOrCreateMainMenuId(restaurantId);
+    const result = await commitImportedMenu(menuId, categories, mode);
+    await invalidateRestaurantMenuAndNotify(restaurantId);
+    return c.json({ success: true, data: result });
+  } catch (err) {
+    if (err instanceof MenuImportError) return c.json({ success: false, message: err.message }, err.status as any);
+    return c.json({ success: false, message: 'Admin menu import failed' }, 500);
+  }
+});
+
+router.post('/restaurants/:id/menu/items/upload-image', async (c) => {
+  const form = await c.req.parseBody();
+  const file = form.image || form.file;
+  if (!file || !(file instanceof File)) return c.json({ success: false, message: 'No image uploaded' }, 400);
+  if (file.size > MAX_MENU_IMAGE_BYTES) return c.json({ success: false, message: 'Image exceeds 2MB' }, 400);
+  const buffer = Buffer.from(await file.arrayBuffer());
+  if (!validateImageMagicBytes(buffer)) return c.json({ success: false, message: 'Invalid image format' }, 400);
+  const url = await uploadToR2(buffer, file.name || 'dish.webp', file.type || 'image/webp');
+  return c.json({ success: true, data: { url } });
+});
+
+router.patch('/restaurants/:id/menu/categories/:catId', zValidator('json', menuCategorySchema.partial()), async (c) => {
+  const restaurantId = c.req.param('id');
+  const catId = c.req.param('catId');
+  const body = c.req.valid('json');
+  const cat = await db.menuCategory.findFirst({ where: { id: catId, menu: { restaurantId } } });
+  if (!cat) return c.json({ success: false, message: 'Category not found' }, 404);
+  const updated = await db.menuCategory.update({ where: { id: catId }, data: body });
+  await invalidateRestaurantMenuAndNotify(restaurantId);
+  return c.json({ success: true, data: updated });
+});
+
+router.patch('/restaurants/:id/menu/items/:itemId', zValidator('json', menuItemSchema.partial()), async (c) => {
+  const restaurantId = c.req.param('id');
+  const itemId = c.req.param('itemId');
+  const body = c.req.valid('json');
+  const item = await db.menuItem.findFirst({
+    where: { id: itemId, category: { menu: { restaurantId } } },
+  });
+  if (!item) return c.json({ success: false, message: 'Menu item not found' }, 404);
+  const updateData: any = { ...body };
+  if (body.dietaryType) updateData.isVeg = body.dietaryType === 'VEG';
+  else if (typeof body.isVeg === 'boolean') updateData.dietaryType = body.isVeg ? 'VEG' : 'NON_VEG';
+  if (body.modifiers) updateData.modifiers = JSON.stringify(body.modifiers);
+  const updated = await db.menuItem.update({ where: { id: itemId }, data: updateData });
+  await invalidateRestaurantMenuAndNotify(restaurantId);
+  return c.json({ success: true, data: { ...updated, price: Number(updated.price) } });
+});
+
+router.post('/restaurants/:id/floors', zValidator('json', floorSchema), async (c) => {
+  const restaurantId = c.req.param('id');
+  const body = c.req.valid('json');
+  const branch = await db.branch.findFirst({ where: { restaurantId }, orderBy: { createdAt: 'asc' } });
+  if (!branch) return c.json({ success: false, message: 'No branch found for restaurant' }, 404);
+  const floor = await db.floor.create({ data: { branchId: branch.id, name: body.name, sortOrder: body.sortOrder } });
+  return c.json({ success: true, data: floor });
+});
+
+router.post('/restaurants/:id/tables', zValidator('json', tableSchema.extend({ floorId: z.string().min(1) })), async (c) => {
+  const restaurantId = c.req.param('id');
+  const body = c.req.valid('json');
+  const floor = await db.floor.findFirst({ where: { id: body.floorId, branch: { restaurantId } } });
+  if (!floor) return c.json({ success: false, message: 'Floor not found' }, 404);
+  const shortCode = await generateUniqueTableShortCode();
+  const table = await db.table.create({
+    data: { floorId: floor.id, number: body.number, capacity: body.capacity, shortCode, isActive: body.isActive },
+  });
+  return c.json({ success: true, data: table });
+});
+
+router.get('/settings', async (c) => {
+  let cfg = await db.platformConfig.findUnique({ where: { id: 'default' } });
+  if (!cfg) {
+    cfg = await db.platformConfig.create({
+      data: {
+        id: 'default',
+        platformName: 'PostiKK Aaharr',
+        supportEmail: 'support@postikkaaharr.in',
+        plans: [
+          { code: 'TRIAL', name: '30-Day Free Trial', priceInr: 0, maxTables: 10 },
+          { code: 'BASIC', name: 'Free Starter', priceInr: 0, maxTables: 8 },
+          { code: 'GROWTH', name: 'Growth Plan', priceInr: 499, maxTables: 100 },
+        ],
+        defaultLimits: { defaultPlan: 'TRIAL', trialDays: 30 },
+      },
+    });
+  }
+  return c.json({ success: true, data: cfg });
+});
+
+router.patch('/settings', async (c) => {
+  const body = await c.req.json();
+  const cfg = await db.platformConfig.upsert({
+    where: { id: 'default' },
+    update: {
+      ...(body.platformName !== undefined ? { platformName: String(body.platformName).slice(0, 80) } : {}),
+      ...(body.supportEmail !== undefined ? { supportEmail: String(body.supportEmail).slice(0, 120) } : {}),
+      ...(body.maintenanceMode !== undefined ? { maintenanceMode: Boolean(body.maintenanceMode) } : {}),
+      ...(body.plans !== undefined ? { plans: body.plans } : {}),
+      ...(body.defaultLimits !== undefined ? { defaultLimits: body.defaultLimits } : {}),
+    },
+    create: {
+      id: 'default',
+      platformName: String(body.platformName || 'PostiKK Aaharr'),
+      supportEmail: String(body.supportEmail || 'support@postikkaaharr.in'),
+      maintenanceMode: Boolean(body.maintenanceMode),
+      plans: body.plans || [],
+      defaultLimits: body.defaultLimits || {},
+    },
+  });
+  return c.json({ success: true, message: 'Platform settings saved', data: cfg });
+});
+
+router.patch('/profile', async (c) => {
+  const user = c.get('user');
+  const body = await c.req.json();
+  const data: any = {};
+  if (typeof body.name === 'string' && body.name.trim().length >= 2) {
+    data.name = body.name.trim();
+  }
+  if (typeof body.newPassword === 'string' && body.newPassword.length >= 6) {
+    data.passwordHash = await hashPassword(body.newPassword);
+  }
+  const updated = await db.admin.update({
+    where: { id: user.userId },
+    data,
+    select: { id: true, name: true, email: true },
+  });
+  return c.json({ success: true, message: 'Admin profile updated', data: updated });
 });
 
 export const adminRouter = router;

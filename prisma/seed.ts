@@ -25,6 +25,8 @@ async function main() {
   await prisma.customerSession.deleteMany({});
   await prisma.staffSession.deleteMany({});
   await prisma.passwordResetToken.deleteMany({});
+  await prisma.billPayment.deleteMany({});
+  await prisma.serviceRequest.deleteMany({});
   await prisma.sessionPayment.deleteMany({});
   await prisma.payment.deleteMany({});
   await prisma.orderItem.deleteMany({});
@@ -127,13 +129,19 @@ async function main() {
 
   // ─── RESTAURANT PHOTOS ────────────────────────
   const photoUrls = [
-    "https://images.unsplash.com/photo-1552566626-52f8b828add9?q=80&w=600",
-    "https://images.unsplash.com/photo-1414235077428-338989a2e8c0?q=80&w=600",
-    "https://images.unsplash.com/photo-1559339352-11d035aa65de?q=80&w=600",
+    "https://images.unsplash.com/photo-1552566626-52f8b828add9?q=80&w=800&auto=format&fit=crop",
+    "https://images.unsplash.com/photo-1414235077428-338989a2e8c0?q=80&w=800&auto=format&fit=crop",
+    "https://images.unsplash.com/photo-1559339352-11d035aa65de?q=80&w=800&auto=format&fit=crop",
   ];
   for (let i = 0; i < photoUrls.length; i++) {
     await prisma.restaurantPhoto.create({ data: { restaurantId: r2.id, url: photoUrls[i], sortOrder: i } });
   }
+  await prisma.restaurantPhoto.create({
+    data: { restaurantId: r1.id, url: "https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?q=80&w=800&auto=format&fit=crop", sortOrder: 0 },
+  });
+  await prisma.restaurantPhoto.create({
+    data: { restaurantId: r3.id, url: "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?q=80&w=800&auto=format&fit=crop", sortOrder: 0 },
+  });
 
   // ─── STAFF (10) ────────────────────────────────
   const staffHash = await hashPassword("password123");
@@ -158,8 +166,10 @@ async function main() {
   // ─── TAX + LOYALTY CONFIG ────────────────────
   await prisma.taxConfig.create({ data: { restaurantId: r2.id, gstPercent: 5.0, isActive: true } });
   await prisma.taxConfig.create({ data: { restaurantId: r1.id, gstPercent: 5.0, isActive: true } });
+  await prisma.taxConfig.create({ data: { restaurantId: r3.id, gstPercent: 5.0, isActive: true } });
   await prisma.loyaltyConfig.create({ data: { restaurantId: r2.id, pointsPerHundred: 2.0, isActive: true } });
   await prisma.loyaltyConfig.create({ data: { restaurantId: r1.id, pointsPerHundred: 1.5, isActive: true } });
+  await prisma.loyaltyConfig.create({ data: { restaurantId: r3.id, pointsPerHundred: 1.0, isActive: true } });
 
   // ─── BRANCHES (5) ─────────────────────────────
   const b1 = await prisma.branch.create({ data: { restaurantId: r2.id, name: "Luigi Navrangpura",  address: "CG Road, Navrangpura, Ahmedabad",         phone: "07925559876" } });
@@ -266,7 +276,24 @@ async function main() {
       data: { ...item, price: item.price, isAvailable: true, modifiers: "[]" },
     }));
   }
-  console.log(`✅ ${menuItems.length} menu items across 2 restaurants`);
+
+  // === CHINATOWN EXPRESS ===
+  const menuChinatown = await prisma.menu.create({ data: { restaurantId: r3.id, name: "Chinatown Wok" } });
+  const catCWok = await prisma.menuCategory.create({ data: { menuId: menuChinatown.id, name: "Wok & Noodles", sortOrder: 1 } });
+  const catCDim = await prisma.menuCategory.create({ data: { menuId: menuChinatown.id, name: "Dim Sum", sortOrder: 2 } });
+  const chinatownItems = [
+    { categoryId: catCWok.id, name: "Veg Hakka Noodles",     description: "Tossed noodles with bell peppers, scallions, dark soy", price: 219, isVeg: true,  sortOrder: 1 },
+    { categoryId: catCWok.id, name: "Burnt Garlic Fried Rice", description: "Steamed jasmine rice wok-tossed with crispy garlic",  price: 229, isVeg: true,  sortOrder: 2 },
+    { categoryId: catCWok.id, name: "Kung Pao Chicken",      description: "Spicy Sichuan chicken with roasted peanuts",            price: 319, isVeg: false, sortOrder: 3 },
+    { categoryId: catCDim.id, name: "Crystal Veg Dumplings", description: "Steamed translucent parcels with water chestnut",        price: 239, isVeg: true,  sortOrder: 1 },
+    { categoryId: catCDim.id, name: "Chicken Sui Mai",       description: "Open-top steamed dumplings with ginger dip",             price: 269, isVeg: false, sortOrder: 2 },
+  ];
+  for (const item of chinatownItems) {
+    menuItems.push(await prisma.menuItem.create({
+      data: { ...item, price: item.price, isAvailable: true, modifiers: "[]" },
+    }));
+  }
+  console.log(`✅ ${menuItems.length} menu items across 3 restaurants`);
 
   // ─── TABLE SESSIONS (8) ──────────────────────
   const sessions: any[] = [];
@@ -286,21 +313,32 @@ async function main() {
     }));
   }
 
-  // ─── ORDERS (25) ─────────────────────────────
+  // ─── ORDERS (28) ─────────────────────────────
   const allOrders: any[] = [];
-  const daysAgo = (d: number) => { const dt = new Date(); dt.setDate(dt.getDate() - d); return dt; };
+  const daysAgo = (d: number, hourOverride = 19) => {
+    const dt = new Date();
+    dt.setDate(dt.getDate() - d);
+    if (d > 0) dt.setHours(hourOverride, 15, 0, 0);
+    return dt;
+  };
+  const todaySlot = (hoursBack: number) => {
+    const now = new Date();
+    const minToday = new Date(now);
+    minToday.setHours(Math.max(9, Math.min(now.getHours(), now.getHours() - hoursBack)), 20, 0, 0);
+    return minToday.getTime() > now.getTime() ? now : minToday;
+  };
 
   // Active dine-in orders (linked to sessions)
   const dineInOrders = [
-    { sessionId: sessions[0].id, custIdx: 0,  restId: r2.id, sub: 449,  tax: 22.45, total: 471.45, status: "PREPARING" as const, type: "DINE_IN" as const, notes: "Extra crispy pepperoni" },
-    { sessionId: sessions[1].id, custIdx: 1,  restId: r2.id, sub: 448,  tax: 22.40, total: 470.40, status: "RECEIVED" as const,  type: "DINE_IN" as const },
-    { sessionId: sessions[2].id, custIdx: 2,  restId: r2.id, sub: 299,  tax: 14.95, total: 313.95, status: "SERVED" as const,    type: "DINE_IN" as const },
-    { sessionId: sessions[3].id, custIdx: 3,  restId: r2.id, sub: 598,  tax: 29.90, total: 627.90, status: "PREPARING" as const, type: "DINE_IN" as const },
-    { sessionId: sessions[5].id, custIdx: 5,  restId: r2.id, sub: 378,  tax: 18.90, total: 396.90, status: "READY" as const,     type: "DINE_IN" as const },
+    { sessionId: sessions[0].id, custIdx: 0,  restId: r2.id, sub: 449,  tax: 22.45, total: 471.45, status: "PREPARING" as const, type: "DINE_IN" as const, notes: "Extra crispy pepperoni", hoursBack: 0 },
+    { sessionId: sessions[1].id, custIdx: 1,  restId: r2.id, sub: 448,  tax: 22.40, total: 470.40, status: "RECEIVED" as const,  type: "DINE_IN" as const, hoursBack: 1 },
+    { sessionId: sessions[2].id, custIdx: 2,  restId: r2.id, sub: 299,  tax: 14.95, total: 313.95, status: "SERVED" as const,    type: "DINE_IN" as const, hoursBack: 2 },
+    { sessionId: sessions[3].id, custIdx: 3,  restId: r2.id, sub: 598,  tax: 29.90, total: 627.90, status: "PREPARING" as const, type: "DINE_IN" as const, hoursBack: 1 },
+    { sessionId: sessions[5].id, custIdx: 5,  restId: r2.id, sub: 378,  tax: 18.90, total: 396.90, status: "READY" as const,     type: "DINE_IN" as const, hoursBack: 3 },
   ];
 
   for (const o of dineInOrders) {
-    allOrders.push(await prisma.order.create({ data: { sessionId: o.sessionId, customerId: customers[o.custIdx].id, restaurantId: o.restId, subtotal: o.sub, taxAmount: o.tax, totalAmount: o.total, status: o.status, type: o.type, notes: o.notes } }));
+    allOrders.push(await prisma.order.create({ data: { sessionId: o.sessionId, customerId: customers[o.custIdx].id, restaurantId: o.restId, subtotal: o.sub, taxAmount: o.tax, totalAmount: o.total, status: o.status, type: o.type, notes: o.notes, createdAt: todaySlot(o.hoursBack) } }));
   }
 
   // Completed past dine-in orders (no session)
@@ -320,8 +358,8 @@ async function main() {
 
   // Takeaway orders
   const takeawayOrders = [
-    { custIdx: 3,  restId: r2.id, sub: 598,  tax: 29.90, total: 627.90, status: "PREPARING" as const, token: "T-001", days: 0 },
-    { custIdx: 5,  restId: r2.id, sub: 348,  tax: 17.40, total: 365.40, status: "READY" as const,     token: "T-002", days: 0 },
+    { custIdx: 3,  restId: r2.id, sub: 598,  tax: 29.90, total: 627.90, status: "PREPARING" as const, token: "T-001", days: 0, hoursBack: 0 },
+    { custIdx: 5,  restId: r2.id, sub: 348,  tax: 17.40, total: 365.40, status: "READY" as const,     token: "T-002", days: 0, hoursBack: 2 },
     { custIdx: 7,  restId: r2.id, sub: 299,  tax: 14.95, total: 313.95, status: "DELIVERED" as const,  token: "T-003", days: 1 },
     { custIdx: 9,  restId: r2.id, sub: 449,  tax: 22.45, total: 471.45, status: "DELIVERED" as const,  token: "T-004", days: 2 },
     { custIdx: 11, restId: r2.id, sub: 698,  tax: 34.90, total: 732.90, status: "DELIVERED" as const,  token: "T-005", days: 4 },
@@ -329,14 +367,14 @@ async function main() {
     { custIdx: 15, restId: r1.id, sub: 398,  tax: 19.90, total: 417.90, status: "DELIVERED" as const,  token: "T-007", days: 8 },
     { custIdx: 17, restId: r2.id, sub: 189,  tax: 9.45,  total: 198.45, status: "CANCELLED" as const,  token: "T-008", days: 3 },
     { custIdx: 19, restId: r2.id, sub: 847,  tax: 42.35, total: 889.35, status: "DELIVERED" as const,  token: "T-009", days: 12 },
-    { custIdx: 21, restId: r2.id, sub: 378,  tax: 18.90, total: 396.90, status: "PREPARING" as const,  token: "T-010", days: 0 },
-    { custIdx: 23, restId: r1.id, sub: 628,  tax: 31.40, total: 659.40, status: "READY" as const,     token: "T-011", days: 0 },
+    { custIdx: 21, restId: r2.id, sub: 378,  tax: 18.90, total: 396.90, status: "PREPARING" as const,  token: "T-010", days: 0, hoursBack: 4 },
+    { custIdx: 23, restId: r1.id, sub: 628,  tax: 31.40, total: 659.40, status: "READY" as const,     token: "T-011", days: 0, hoursBack: 1 },
     { custIdx: 14, restId: r2.id, sub: 549,  tax: 27.45, total: 576.45, status: "DELIVERED" as const,  token: "T-012", days: 15 },
     { custIdx: 16, restId: r2.id, sub: 399,  tax: 19.95, total: 418.95, status: "DELIVERED" as const,  token: "T-013", days: 20 },
   ];
 
   for (const o of takeawayOrders) {
-    allOrders.push(await prisma.order.create({ data: { customerId: customers[o.custIdx].id, restaurantId: o.restId, subtotal: o.sub, taxAmount: o.tax, totalAmount: o.total, status: o.status, type: "TAKEAWAY", tokenNumber: o.token, createdAt: daysAgo(o.days) } }));
+    allOrders.push(await prisma.order.create({ data: { customerId: customers[o.custIdx].id, restaurantId: o.restId, subtotal: o.sub, taxAmount: o.tax, totalAmount: o.total, status: o.status, type: "TAKEAWAY", tokenNumber: o.token, createdAt: o.days === 0 ? todaySlot((o as any).hoursBack || 0) : daysAgo(o.days) } }));
   }
   console.log(`✅ ${allOrders.length} orders`);
 
@@ -505,6 +543,7 @@ async function main() {
     { restId: r1.id, custIdx: 18, text: "Order was missing paneer tikka even though it showed on the bill.", rating: 2, cat: "ORDER_ACCURACY" as const, urgency: "HIGH" as const, sentiment: "NEGATIVE" as const, summary: "Missing paneer tikka despite being on the bill.", resolved: false },
     { restId: r1.id, custIdx: 19, text: "Beautiful ambiance and great music selection. Perfect date night spot!", rating: 5, cat: "OTHER" as const, urgency: "LOW" as const, sentiment: "POSITIVE" as const, summary: "Praised ambiance, music, and date night atmosphere.", resolved: false },
     { restId: r1.id, custIdx: 20, text: "Service was incredibly fast. Food came within 10 minutes of ordering.", rating: 4, cat: "SERVICE" as const, urgency: "LOW" as const, sentiment: "POSITIVE" as const, summary: "Fast service, food arrived within 10 minutes.", resolved: false },
+    { restId: r3.id, custIdx: 21, text: "Wok Hakka noodles were piping hot and fragrant.", rating: 5, cat: "FOOD_QUALITY" as const, urgency: "LOW" as const, sentiment: "POSITIVE" as const, summary: "Hot, flavorful Veg Hakka Noodles.", resolved: true },
   ];
   for (const c of complaintsData) {
     await prisma.complaint.create({

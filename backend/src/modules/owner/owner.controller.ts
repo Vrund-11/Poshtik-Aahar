@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { zValidator } from '@hono/zod-validator';
 import crypto from 'crypto';
 
-import { db } from '@foodmart/database';
+import { db, Prisma } from '@foodmart/database';
 import {
   branchSchema,
   floorSchema,
@@ -14,32 +14,100 @@ import {
   updateStaffSchema,
   taxConfigSchema,
   loyaltyConfigSchema,
-  updateRestaurantProfileSchema
+  updateRestaurantProfileSchema,
+  hasStaffPermission,
+  ROLE_PERMISSION_TEMPLATES,
+  onboardingSetupSchema,
+  StaffPermissionKey,
+  isValidSafeImageUrl
 } from '@foodmart/shared';
 import { authMiddleware } from '../../middleware/auth';
 import { rbacMiddleware } from '../../middleware/rbac';
+import { rateLimit } from '../../middleware/rateLimit';
+import { getIstDayRange, getIstWindowStart } from '../../lib/dateIst';
 import { hashPassword } from '../../lib/password';
 import { env } from '../../config/env';
 import { redis } from '../../config/redis';
+import { publish } from '../../lib/sse';
+import { generateUniqueTableShortCode, ensureTablesHaveShortCodes } from '../../lib/tableCodes';
 import { uploadToR2, deleteFromR2, validateImageMagicBytes } from '../../lib/r2';
+import { BillingService } from '../billing/billing.service';
+import { encryptSecret } from '../../lib/crypto';
+import { generateRestaurantExportWorkbook } from './export.service';
+import { getPublicVapidKey } from '../../lib/push';
+import {
+  commitImportedMenu,
+  extractMenuFromImage,
+  extractMenuFromMedia,
+  getOrCreateMainMenuId,
+  importedMenuSchema,
+  MAX_MENU_IMAGE_BYTES,
+  MAX_MENU_PDF_BYTES,
+  MenuImportError,
+  parseUniversalMenuInput,
+  resolveBatchMenuPhotos,
+  searchWikimediaFoodImages,
+} from './menuImport.service';
 
 const router = new Hono();
 
-// Global protection for owners
+// Global protection for restaurant staff
 router.use('*', authMiddleware());
-router.use('*', rbacMiddleware(['OWNER']));
+router.use('*', rbacMiddleware(['OWNER', 'MANAGER', 'CASHIER', 'WAITER', 'CHEF']));
 
-// Context middleware to get restaurantId
+// Context middleware to get restaurantId & enforce granular role access
 router.use('*', async (c, next) => {
   const user = c.get('user');
-  
+
   const staff = await db.staff.findUnique({
     where: { id: user.userId },
+    include: {
+      restaurant: {
+        select: { id: true, rolePermissions: true },
+      },
+    },
   });
 
-  if (!staff || staff.role !== 'OWNER' || !staff.isActive) {
+  if (!staff || !staff.isActive) {
     c.status(403);
-    return c.json({ success: false, message: 'Forbidden: Owner account is inactive or not found' });
+    return c.json({ success: false, message: 'Forbidden: Staff account is inactive or not found' });
+  }
+
+  const path = c.req.path;
+  const method = c.req.method;
+  const hasPerm = (perm: StaffPermissionKey) =>
+    hasStaffPermission(
+      staff.role,
+      perm,
+      staff.restaurant?.rolePermissions,
+      staff.permissionsOverride
+    );
+
+  const isStaffOperationalRead =
+    method === 'GET' &&
+    (path.endsWith('/branches') ||
+      (path.includes('/branches/') && path.endsWith('/floors')) ||
+      (path.includes('/floors/') && path.endsWith('/tables')) ||
+      path.endsWith('/menus/categories') ||
+      path.endsWith('/tax') ||
+      path.endsWith('/profile') ||
+      path.endsWith('/push/vapid-public-key'));
+  const isStaffPushSubscribe = method === 'POST' && path.endsWith('/push/subscribe');
+  const isAllowedByPerm =
+    (method === 'PATCH' && /\/tables\/[^/]+$/.test(path) && hasPerm('FLOOR')) ||
+    ((path.includes('/menus/categories/') || path.includes('/menus/items/')) &&
+      ['PATCH', 'POST'].includes(method) &&
+      hasPerm('MENU_TOGGLE')) ||
+    (method === 'GET' && (path.endsWith('/analytics') || path.endsWith('/export')) && hasPerm('REPORTS'));
+
+  if (staff.role !== 'OWNER' && !isStaffOperationalRead && !isStaffPushSubscribe && !isAllowedByPerm) {
+    c.status(403);
+    return c.json({ success: false, message: 'Forbidden: Insufficient permissions' });
+  }
+
+  if ((user as any).impersonatedBy && method === 'PATCH' && path.endsWith('/payment-gateway')) {
+    c.status(403);
+    return c.json({ success: false, message: 'Forbidden during Admin support impersonation session' });
   }
 
   c.set('restaurantId' as any, staff.restaurantId);
@@ -63,7 +131,8 @@ async function getMenuId(restaurantId: string): Promise<string> {
 async function invalidateMenuCache(restaurantId: string) {
   try {
     await redis.del(`menu:${restaurantId}`);
-    console.log(`[Cache] Invalidated menu cache for restaurant: ${restaurantId}`);
+    publish(`restaurant:${restaurantId}`, 'MENU_UPDATED', { restaurantId });
+    publish(`menu:${restaurantId}`, 'MENU_UPDATED', { restaurantId });
   } catch (err) {
     console.error('Failed to invalidate menu cache:', err);
   }
@@ -85,6 +154,12 @@ router.get('/branches', async (c) => {
 router.post('/branches', zValidator('json', branchSchema), async (c) => {
   const restaurantId = c.get('restaurantId' as any);
   const body = c.req.valid('json');
+  try {
+    await BillingService.assertFeatureEnabled(restaurantId, 'MULTI_BRANCH');
+  } catch (err: any) {
+    c.status(403);
+    return c.json({ success: false, message: err.message });
+  }
 
   const branch = await db.branch.create({
     data: {
@@ -266,13 +341,20 @@ router.get('/floors/:floorId/tables', async (c) => {
     orderBy: { number: 'asc' },
   });
 
-  return c.json({ success: true, data: tables });
+  const hydrated = await ensureTablesHaveShortCodes(tables);
+  return c.json({ success: true, data: hydrated });
 });
 
 router.post('/floors/:floorId/tables', zValidator('json', tableSchema), async (c) => {
   const restaurantId = c.get('restaurantId' as any);
   const floorId = c.req.param('floorId');
   const body = c.req.valid('json');
+  try {
+    await BillingService.assertTableCapForRestaurant(restaurantId);
+  } catch (err: any) {
+    c.status(403);
+    return c.json({ success: false, message: err.message });
+  }
 
   const floor = await db.floor.findFirst({
     where: {
@@ -301,13 +383,14 @@ router.post('/floors/:floorId/tables', zValidator('json', tableSchema), async (c
     return c.json({ success: false, message: `Table number ${body.number} already exists on this floor` });
   }
 
+  const shortCode = await generateUniqueTableShortCode();
   const table = await db.table.create({
     data: {
       floorId,
       number: body.number,
       capacity: body.capacity,
+      shortCode,
       isActive: body.isActive,
-      // unique qr token generated by default cuid
     },
   });
 
@@ -544,6 +627,7 @@ router.post('/menus/items', zValidator('json', menuItemSchema.extend({ categoryI
     return c.json({ success: false, message: 'Invalid categoryId or unauthorized' });
   }
 
+  const dietaryType = body.dietaryType || (body.isVeg === false ? 'NON_VEG' : 'VEG');
   const item = await db.menuItem.create({
     data: {
       categoryId,
@@ -551,7 +635,8 @@ router.post('/menus/items', zValidator('json', menuItemSchema.extend({ categoryI
       description: body.description,
       price: body.price,
       imageUrl: body.imageUrl,
-      isVeg: body.isVeg,
+      isVeg: dietaryType === 'VEG',
+      dietaryType,
       isAvailable: body.isAvailable,
       sortOrder: body.sortOrder,
       modifiers: body.modifiers ? JSON.stringify(body.modifiers) : '[]',
@@ -583,6 +668,11 @@ router.patch('/menus/items/:id', zValidator('json', menuItemSchema.partial()), a
   }
 
   const updateData: any = { ...body };
+  if (body.dietaryType) {
+    updateData.isVeg = body.dietaryType === 'VEG';
+  } else if (typeof body.isVeg === 'boolean') {
+    updateData.dietaryType = body.isVeg ? 'VEG' : 'NON_VEG';
+  }
   if (body.modifiers) {
     updateData.modifiers = JSON.stringify(body.modifiers);
   }
@@ -658,6 +748,115 @@ router.patch('/menus/items/:id/availability', async (c) => {
   });
 });
 
+router.post('/menu/parse-paste', rateLimit({ keyPrefix: 'menu_paste', windowSec: 60, max: 20 }), async (c) => {
+  const restaurantId = c.get('restaurantId' as any);
+  try {
+    const body = await c.req.json();
+    const parsed = parseUniversalMenuInput(String(body?.rawText || ''));
+    const resolvePhotos = body?.resolvePhotos !== false;
+    const categories = resolvePhotos ? await resolveBatchMenuPhotos(restaurantId, parsed) : parsed;
+    return c.json({
+      success: true,
+      message: `Parsed ${categories.reduce((acc, cat) => acc + cat.items.length, 0)} dishes`,
+      data: { categories },
+    });
+  } catch (err) {
+    if (err instanceof MenuImportError) {
+      return c.json({ success: false, message: err.message }, err.status as any);
+    }
+    return c.json({ success: false, message: 'Failed to parse pasted menu data' }, 400);
+  }
+});
+
+router.get('/menu/wikimedia-search', async (c) => {
+  const q = c.req.query('q') || '';
+  const urls = await searchWikimediaFoodImages(q, 8);
+  return c.json({ success: true, data: urls });
+});
+
+router.post('/menus/items/upload-image', async (c) => {
+  const form = await c.req.parseBody();
+  const file = form.image || form.file;
+  if (!file || !(file instanceof File)) {
+    return c.json({ success: false, message: 'No image file provided' }, 400);
+  }
+  if (file.size > MAX_MENU_IMAGE_BYTES) {
+    return c.json({ success: false, message: 'Image exceeds 2MB limit' }, 400);
+  }
+  const buffer = Buffer.from(await file.arrayBuffer());
+  if (!validateImageMagicBytes(buffer)) {
+    return c.json({ success: false, message: 'Invalid image format (JPEG/PNG/WebP only)' }, 400);
+  }
+  const url = await uploadToR2(buffer, file.name || 'dish.webp', file.type || 'image/webp');
+  return c.json({ success: true, data: { url } });
+});
+
+router.post('/menu/import-from-image', rateLimit({ keyPrefix: 'menu_import', windowSec: 60, max: 10 }), async (c) => {
+  const restaurantId = c.get('restaurantId' as any);
+  const contentType = c.req.header('content-type') || '';
+
+  try {
+    if (contentType.includes('application/json')) {
+      const json = await c.req.json();
+      const parsed = importedMenuSchema.safeParse(json);
+      if (!parsed.success) {
+        return c.json(
+          { success: false, message: 'Invalid menu import payload', errors: parsed.error.flatten() },
+          400
+        );
+      }
+      const menuId = await getOrCreateMainMenuId(restaurantId);
+      const result = await commitImportedMenu(menuId, parsed.data.categories, parsed.data.mode);
+      await invalidateMenuCache(restaurantId);
+      return c.json({
+        success: true,
+        message: `Imported ${result.createdItems} new, updated ${result.updatedItems} dishes across ${result.createdCategories} new categories`,
+        data: result,
+      });
+    }
+
+    const form = await c.req.parseBody();
+    const file = form.image || form.file;
+    if (!file || !(file instanceof File)) {
+      return c.json(
+        { success: false, message: 'No menu image/PDF uploaded (form field "image" or "file")' },
+        400
+      );
+    }
+
+    if (file.size > MAX_MENU_PDF_BYTES) {
+      return c.json({ success: false, message: 'File size exceeds maximum limit of 5MB' }, 400);
+    }
+
+    const buffer = Buffer.from(await file.arrayBuffer());
+    const categories = await extractMenuFromMedia(buffer, restaurantId);
+
+    if (String(form.preview || '').toLowerCase() === 'true') {
+      return c.json({
+        success: true,
+        message: `Detected ${categories.reduce((acc, cat) => acc + cat.items.length, 0)} dishes`,
+        data: { preview: true, categories },
+      });
+    }
+
+    const mode = String(form.mode || 'ADD_ONLY') === 'UPSERT' ? 'UPSERT' : 'ADD_ONLY';
+    const menuId = await getOrCreateMainMenuId(restaurantId);
+    const result = await commitImportedMenu(menuId, categories, mode);
+    await invalidateMenuCache(restaurantId);
+    return c.json({
+      success: true,
+      message: `Imported ${result.createdItems} new, updated ${result.updatedItems} dishes`,
+      data: result,
+    });
+  } catch (err) {
+    if (err instanceof MenuImportError) {
+      return c.json({ success: false, message: err.message }, err.status as any);
+    }
+    console.error('[MenuImport] Unexpected error:', err);
+    return c.json({ success: false, message: 'Failed to import menu' }, 500);
+  }
+});
+
 // ─────────────────────────────────────────────
 // STAFF MANAGEMENT ENDPOINTS
 // ─────────────────────────────────────────────
@@ -668,7 +867,7 @@ router.get('/staff', async (c) => {
   const staffList = await db.staff.findMany({
     where: {
       restaurantId,
-      role: { in: ['MANAGER', 'CHEF'] },
+      role: { in: ['MANAGER', 'CASHIER', 'CHEF', 'WAITER'] },
     },
     select: {
       id: true,
@@ -677,6 +876,8 @@ router.get('/staff', async (c) => {
       phone: true,
       role: true,
       isActive: true,
+      mustChangePassword: true,
+      permissionsOverride: true,
       createdAt: true,
     },
     orderBy: { createdAt: 'desc' },
@@ -728,10 +929,10 @@ router.post('/staff', zValidator('json', createStaffSchema), async (c) => {
       body: JSON.stringify({
         from: env.RESEND_FROM || 'noreply@foodmart.com',
         to: body.email,
-        subject: `Your Staff Credentials - Foodmart Restaurant OS`,
+        subject: `Your Staff Credentials - PostiKK Aaharr Restaurant OS`,
         html: `
           <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #eee; border-radius: 10px;">
-            <h2 style="color: #4f46e5;">Foodmart Restaurant OS</h2>
+            <h2 style="color: #4f46e5;">PostiKK Aaharr Restaurant OS</h2>
             <p>Hello ${body.name},</p>
             <p>You have been registered as a <strong>${body.role}</strong> on our platform.</p>
             <p>Here are your login credentials:</p>
@@ -773,7 +974,7 @@ router.patch('/staff/:id', zValidator('json', updateStaffSchema), async (c) => {
   const body = c.req.valid('json');
 
   const staff = await db.staff.findFirst({
-    where: { id, restaurantId, role: { in: ['MANAGER', 'CHEF'] } },
+    where: { id, restaurantId, role: { in: ['MANAGER', 'CASHIER', 'CHEF', 'WAITER'] } },
   });
 
   if (!staff) {
@@ -793,12 +994,54 @@ router.patch('/staff/:id', zValidator('json', updateStaffSchema), async (c) => {
     }
   }
 
+  const updateData: any = { ...body };
+  if (body.permissionsOverride === null) {
+    updateData.permissionsOverride = Prisma.DbNull;
+  }
+
   const updated = await db.staff.update({
     where: { id },
-    data: body,
+    data: updateData,
   });
 
   return c.json({ success: true, message: 'Staff member updated successfully', data: updated });
+});
+
+router.put('/role-permissions', async (c) => {
+  const restaurantId = c.get('restaurantId' as any);
+  const body = await c.req.json();
+  const parsed = z
+    .object({
+      templateKey: z.enum(['SOLO_CAFE', 'WAITER_KITCHEN', 'FULL_TEAM']).optional(),
+      rolePermissions: z.record(z.record(z.boolean())).optional(),
+    })
+    .safeParse(body);
+
+  if (!parsed.success) {
+    c.status(400);
+    return c.json({ success: false, message: 'Invalid role permissions payload' });
+  }
+
+  const nextMatrix = parsed.data.templateKey
+    ? ROLE_PERMISSION_TEMPLATES[parsed.data.templateKey].matrix
+    : parsed.data.rolePermissions;
+
+  if (!nextMatrix) {
+    c.status(400);
+    return c.json({ success: false, message: 'Provide templateKey or rolePermissions' });
+  }
+
+  const updated = await db.restaurant.update({
+    where: { id: restaurantId },
+    data: { rolePermissions: nextMatrix as any },
+    select: { id: true, rolePermissions: true },
+  });
+
+  return c.json({
+    success: true,
+    message: 'Role permissions updated successfully',
+    data: updated.rolePermissions,
+  });
 });
 
 router.delete('/staff/:id', async (c) => {
@@ -806,7 +1049,7 @@ router.delete('/staff/:id', async (c) => {
   const id = c.req.param('id');
 
   const staff = await db.staff.findFirst({
-    where: { id, restaurantId, role: { in: ['MANAGER', 'CHEF'] } },
+    where: { id, restaurantId, role: { in: ['MANAGER', 'CASHIER', 'CHEF', 'WAITER'] } },
   });
 
   if (!staff) {
@@ -892,6 +1135,86 @@ router.patch('/loyalty', zValidator('json', loyaltyConfigSchema), async (c) => {
 // RESTAURANT PROFILE & PHOTO ENDPOINTS
 // ─────────────────────────────────────────────
 
+router.get('/profile', async (c) => {
+  const restaurantId = c.get('restaurantId' as any);
+  const [restaurant, taxConfig] = await Promise.all([
+    db.restaurant.findUnique({
+      where: { id: restaurantId },
+      select: {
+        id: true,
+        name: true,
+        description: true,
+        cuisineType: true,
+        logoUrl: true,
+        plan: true,
+        status: true,
+        securityMode: true,
+        allowDineIn: true,
+        allowTakeaway: true,
+        allowReservations: true,
+        qrOrderingPaused: true,
+        enabledModules: true,
+        rolePermissions: true,
+        setupCompleted: true,
+        gstin: true,
+        fssaiNumber: true,
+        upiId: true,
+        upiName: true,
+        googleReviewUrl: true,
+        instagramUrl: true,
+        whatsappPhone: true,
+      },
+    }),
+    db.taxConfig.findUnique({ where: { restaurantId } }),
+  ]);
+  return c.json({ success: true, data: { restaurant, taxConfig } });
+});
+
+router.post('/onboarding', zValidator('json', onboardingSetupSchema), async (c) => {
+  const restaurantId = c.get('restaurantId' as any);
+  const body = c.req.valid('json');
+  const template = ROLE_PERMISSION_TEMPLATES[body.teamTemplate];
+  const modules: string[] = ['LOYALTY', 'RATINGS'];
+  if (body.allowDineIn) modules.push('DINE_IN', 'QUEUE');
+  if (body.allowTakeaway) modules.push('TAKEAWAY');
+  if (body.allowReservations) modules.push('RESERVATIONS');
+
+  const halfGst = Number((body.gstPercent / 2).toFixed(2));
+  const [restaurant] = await db.$transaction([
+    db.restaurant.update({
+      where: { id: restaurantId },
+      data: {
+        securityMode: body.securityMode,
+        allowDineIn: body.allowDineIn,
+        allowTakeaway: body.allowTakeaway,
+        allowReservations: body.allowReservations,
+        enabledModules: modules,
+        rolePermissions: template.matrix as any,
+        setupCompleted: true,
+        ...(body.upiId !== undefined ? { upiId: body.upiId.trim() || null } : {}),
+      },
+    }),
+    db.taxConfig.upsert({
+      where: { restaurantId },
+      update: {
+        gstPercent: body.gstPercent,
+        cgstPercent: halfGst,
+        sgstPercent: halfGst,
+        isActive: body.gstPercent > 0,
+      },
+      create: {
+        restaurantId,
+        gstPercent: body.gstPercent,
+        cgstPercent: halfGst,
+        sgstPercent: halfGst,
+        isActive: body.gstPercent > 0,
+      },
+    }),
+  ]);
+
+  return c.json({ success: true, message: 'Setup completed!', data: restaurant });
+});
+
 // PATCH /owner/profile (Update details)
 router.patch('/profile', zValidator('json', updateRestaurantProfileSchema), async (c) => {
   const restaurantId = c.get('restaurantId' as any);
@@ -908,6 +1231,84 @@ router.patch('/profile', zValidator('json', updateRestaurantProfileSchema), asyn
     data: updatedRestaurant,
   });
 });
+
+// GET /owner/payment-gateway
+router.get('/payment-gateway', async (c) => {
+  const restaurantId = c.get('restaurantId' as any);
+  const rest = await db.restaurant.findUnique({
+    where: { id: restaurantId },
+    select: {
+      id: true,
+      razorpayKeyId: true,
+      razorpaySecretEnc: true,
+      razorpayWebhookSecretEnc: true,
+      onlinePayEnabled: true,
+    },
+  });
+  return c.json({
+    success: true,
+    data: {
+      restaurantId: rest?.id || restaurantId,
+      razorpayKeyId: rest?.razorpayKeyId || '',
+      hasSecret: Boolean(rest?.razorpaySecretEnc),
+      hasWebhookSecret: Boolean(rest?.razorpayWebhookSecretEnc),
+      webhookPath: `/api/v1/payments/razorpay/webhook/${restaurantId}`,
+      onlinePayEnabled: Boolean(rest?.onlinePayEnabled),
+    },
+  });
+});
+
+// PATCH /owner/payment-gateway
+router.patch(
+  '/payment-gateway',
+  zValidator(
+    'json',
+    z.object({
+      razorpayKeyId: z.string().optional(),
+      razorpaySecret: z.string().optional(),
+      razorpayWebhookSecret: z.string().optional(),
+      onlinePayEnabled: z.boolean().optional(),
+    })
+  ),
+  async (c) => {
+    const restaurantId = c.get('restaurantId' as any);
+    const body = c.req.valid('json');
+    const data: any = {};
+    if (body.razorpayKeyId !== undefined) data.razorpayKeyId = body.razorpayKeyId.trim() || null;
+    if (body.razorpaySecret && body.razorpaySecret.trim().length > 0) {
+      data.razorpaySecretEnc = encryptSecret(body.razorpaySecret.trim());
+    }
+    if (body.razorpayWebhookSecret && body.razorpayWebhookSecret.trim().length > 0) {
+      data.razorpayWebhookSecretEnc = encryptSecret(body.razorpayWebhookSecret.trim());
+    }
+    if (body.onlinePayEnabled !== undefined) data.onlinePayEnabled = body.onlinePayEnabled;
+
+    const updated = await db.restaurant.update({
+      where: { id: restaurantId },
+      data,
+      select: {
+        id: true,
+        razorpayKeyId: true,
+        onlinePayEnabled: true,
+        razorpaySecretEnc: true,
+        razorpayWebhookSecretEnc: true,
+      },
+    });
+
+    return c.json({
+      success: true,
+      message: 'Payment gateway settings updated',
+      data: {
+        restaurantId: updated.id,
+        razorpayKeyId: updated.razorpayKeyId || '',
+        hasSecret: Boolean(updated.razorpaySecretEnc),
+        hasWebhookSecret: Boolean(updated.razorpayWebhookSecretEnc),
+        webhookPath: `/api/v1/payments/razorpay/webhook/${restaurantId}`,
+        onlinePayEnabled: updated.onlinePayEnabled,
+      },
+    });
+  }
+);
 
 // POST /owner/photos (Upload photo to R2)
 router.post('/photos', async (c) => {
@@ -1031,66 +1432,307 @@ router.delete('/photos/:id', async (c) => {
 
 router.get('/analytics', async (c) => {
   const restaurantId = c.get('restaurantId' as any);
+  const bypassCache = c.req.query('refresh') === '1';
+  const cacheKey = `analytics:${restaurantId}`;
 
-  // Today boundaries
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
-  const todayEnd = new Date();
-  todayEnd.setHours(23, 59, 59, 999);
+  if (!bypassCache) {
+    const cached = await redis.get(cacheKey);
+    if (cached) {
+      try {
+        return c.json({ success: true, data: JSON.parse(cached) });
+      } catch {}
+    }
+  }
 
-  // Today's orders
-  const todayOrders = await db.order.findMany({
-    where: {
-      restaurantId,
-      createdAt: { gte: todayStart, lte: todayEnd },
-      status: { notIn: ['CANCELLED'] },
-    },
-    include: { items: true },
-  });
+  const { startDate: todayStart, endDate: todayEnd } = getIstDayRange();
+  const yesterdayStart = getIstWindowStart(1);
+  const yesterdayEnd = new Date(todayStart.getTime() - 1);
+  const sevenDaysStart = getIstWindowStart(6);
+  const thirtyDaysStart = getIstWindowStart(29);
+
+  // Batch 1 (2 queries instead of 8): single 30d order scan + single SQL rollup for counts
+  const [thirtyDayOrdersAll, summaryRows] = await Promise.all([
+    db.order.findMany({
+      where: {
+        restaurantId,
+        createdAt: { gte: thirtyDaysStart, lte: todayEnd },
+      },
+      select: {
+        id: true,
+        status: true,
+        totalAmount: true,
+        source: true,
+        cancelReason: true,
+        createdAt: true,
+      },
+    }),
+    db.$queryRaw<
+      Array<{
+        unique_customers: bigint | number;
+        total_profiles: bigint | number;
+        repeat_profiles: bigint | number;
+        total_tables: bigint | number;
+        active_tables: bigint | number;
+        open_complaints: bigint | number;
+      }>
+    >`
+      SELECT
+        (SELECT COUNT(DISTINCT "customerId") FROM "Order" WHERE "restaurantId" = ${restaurantId} AND "status" <> 'CANCELLED' AND "customerId" IS NOT NULL) AS unique_customers,
+        (SELECT COUNT(*) FROM "customer_restaurant_profiles" WHERE "restaurantId" = ${restaurantId}) AS total_profiles,
+        (SELECT COUNT(*) FROM "customer_restaurant_profiles" WHERE "restaurantId" = ${restaurantId} AND "visitsCount" >= 2) AS repeat_profiles,
+        (SELECT COUNT(*) FROM "Table" t INNER JOIN "Floor" f ON f."id" = t."floorId" INNER JOIN "Branch" b ON b."id" = f."branchId" WHERE b."restaurantId" = ${restaurantId} AND t."isActive" = true) AS total_tables,
+        (SELECT COUNT(*) FROM "Table" t INNER JOIN "Floor" f ON f."id" = t."floorId" INNER JOIN "Branch" b ON b."id" = f."branchId" WHERE b."restaurantId" = ${restaurantId} AND t."isActive" = true AND t."status" <> 'AVAILABLE') AS active_tables,
+        (SELECT COUNT(*) FROM "Complaint" WHERE "restaurantId" = ${restaurantId} AND "isResolved" = false) AS open_complaints
+    `,
+  ]);
+
+  // Batch 2 (3 queries): item sales aggregate, menu catalog, 30d dish complaints
+  const [itemAggRaw, allMenuItems, complaintsRaw] = await Promise.all([
+    db.orderItem.groupBy({
+      by: ['menuItemId', 'name'],
+      where: {
+        order: {
+          restaurantId,
+          status: { notIn: ['CANCELLED'] },
+          createdAt: { gte: thirtyDaysStart, lte: todayEnd },
+        },
+      },
+      _sum: { quantity: true, totalPrice: true },
+      orderBy: { _sum: { quantity: 'desc' } },
+    }),
+    db.menuItem.findMany({
+      where: { category: { menu: { restaurantId } } },
+      select: {
+        id: true,
+        name: true,
+        price: true,
+        avgRating: true,
+        ratingCount: true,
+        isAvailable: true,
+        category: { select: { name: true } },
+      },
+    }),
+    db.complaint.findMany({
+      where: { restaurantId, createdAt: { gte: thirtyDaysStart } },
+      select: { menuItemId: true, category: true, isResolved: true },
+    }),
+  ]);
+
+  const summary = summaryRows[0] || {
+    unique_customers: 0,
+    total_profiles: 0,
+    repeat_profiles: 0,
+    total_tables: 0,
+    active_tables: 0,
+    open_complaints: 0,
+  };
+
+  const thirtyDayOrders = thirtyDayOrdersAll.filter((o) => o.status !== 'CANCELLED');
+  const recentOrders = thirtyDayOrders.filter((o) => o.createdAt >= sevenDaysStart);
+  const voidedOrdersRaw = thirtyDayOrdersAll.filter((o) => o.status === 'CANCELLED');
+  const uniqueCustomersCount = Number(summary.unique_customers || 0);
+  const totalProfilesCount = Number(summary.total_profiles || 0);
+  const repeatProfilesCount = Number(summary.repeat_profiles || 0);
+  const totalTables = Number(summary.total_tables || 0);
+  const activeTables = Number(summary.active_tables || 0);
+  const openComplaintsCount = Number(summary.open_complaints || 0);
+
+  const toIstDate = (d: Date) => new Date(d.getTime() + 330 * 60 * 1000);
+
+  const todayOrders = recentOrders.filter(
+    (o) => o.createdAt >= todayStart && o.createdAt <= todayEnd
+  );
+  const yesterdayOrders = recentOrders.filter(
+    (o) => o.createdAt >= yesterdayStart && o.createdAt <= yesterdayEnd
+  );
 
   const todayOrderCount = todayOrders.length;
   const todayRevenue = todayOrders.reduce((sum, o) => sum + Number(o.totalAmount), 0);
+  const yesterdayRevenue = yesterdayOrders.reduce((sum, o) => sum + Number(o.totalAmount), 0);
+  const revenueDeltaPct =
+    yesterdayRevenue > 0
+      ? Math.round(((todayRevenue - yesterdayRevenue) / yesterdayRevenue) * 1000) / 10
+      : null;
 
-  // Total unique customers (all time)
-  const uniqueCustomers = await db.order.findMany({
-    where: { restaurantId, status: { notIn: ['CANCELLED'] } },
-    distinct: ['customerId'],
-    select: { customerId: true },
+  const ordersByHour: number[] = Array(24).fill(0);
+  todayOrders.forEach((o) => {
+    const hour = toIstDate(new Date(o.createdAt)).getUTCHours();
+    ordersByHour[hour]++;
   });
 
-  // Top 5 dishes (by order count, all time)
-  const topDishesRaw = await db.orderItem.groupBy({
-    by: ['menuItemId', 'name'],
-    where: {
-      order: { restaurantId, status: { notIn: ['CANCELLED'] } },
-    },
-    _sum: { quantity: true },
-    orderBy: { _sum: { quantity: 'desc' } },
-    take: 5,
-  });
+  const formatHourSlot = (hr: number) => {
+    const ampm = hr >= 12 ? 'PM' : 'AM';
+    const h12 = hr % 12 === 0 ? 12 : hr % 12;
+    return `${h12} ${ampm}`;
+  };
+  const peakHours = ordersByHour
+    .map((count, hour) => ({ hour, label: `${formatHourSlot(hour)} – ${formatHourSlot((hour + 1) % 24)}`, count }))
+    .filter((h) => h.count > 0)
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 3);
 
-  const topDishes = topDishesRaw.map((d) => ({
+  const weeklyRevenueByDay: Array<{ date: string; label: string; revenue: number; orders: number }> = [];
+  for (let i = 6; i >= 0; i--) {
+    const dIst = toIstDate(new Date(todayStart));
+    dIst.setUTCDate(dIst.getUTCDate() - i);
+    const key = dIst.toISOString().slice(0, 10);
+    const dayOrders = recentOrders.filter((o) => toIstDate(new Date(o.createdAt)).toISOString().slice(0, 10) === key);
+    weeklyRevenueByDay.push({
+      date: key,
+      label: dIst.toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' }),
+      revenue: Math.round(dayOrders.reduce((s, o) => s + Number(o.totalAmount), 0) * 100) / 100,
+      orders: dayOrders.length,
+    });
+  }
+
+  const topDishes = itemAggRaw.slice(0, 5).map((d) => ({
     menuItemId: d.menuItemId,
     name: d.name,
     totalOrdered: d._sum.quantity || 0,
   }));
 
-  // Orders by hour for today (24 slots)
-  const ordersByHour: number[] = Array(24).fill(0);
-  todayOrders.forEach((o) => {
-    const hour = new Date(o.createdAt).getHours();
-    ordersByHour[hour]++;
-  });
+  // Channel share breakdown (30d)
+  const channelCounts = { QR_GUEST: 0, COUNTER_POS: 0, TAKEAWAY: 0 };
+  for (const o of thirtyDayOrders) {
+    if (o.source === 'QR_GUEST') channelCounts.QR_GUEST++;
+    else if (o.source === 'COUNTER_POS') channelCounts.COUNTER_POS++;
+    else if (o.source === 'TAKEAWAY_ONLINE') channelCounts.TAKEAWAY++;
+  }
+  const total30d = Math.max(1, thirtyDayOrders.length);
+  const channelShare = {
+    totalOrders: thirtyDayOrders.length,
+    qrGuest: { count: channelCounts.QR_GUEST, pct: Math.round((channelCounts.QR_GUEST / total30d) * 100) },
+    counterPos: { count: channelCounts.COUNTER_POS, pct: Math.round((channelCounts.COUNTER_POS / total30d) * 100) },
+    takeaway: { count: channelCounts.TAKEAWAY, pct: Math.round((channelCounts.TAKEAWAY / total30d) * 100) },
+  };
+
+  // 4-Quadrant Dish Matrix (Stars, Fix Now, Hidden Gems, Dead Weight)
+  const qtyByItem = new Map<string, number>();
+  const revByItem = new Map<string, number>();
+  for (const r of itemAggRaw) {
+    qtyByItem.set(r.menuItemId, r._sum.quantity || 0);
+    revByItem.set(r.menuItemId, Number(r._sum.totalPrice || 0));
+  }
+  const complaintsByItem = new Map<string, number>();
+  for (const cp of complaintsRaw) {
+    if (cp.menuItemId) {
+      complaintsByItem.set(cp.menuItemId, (complaintsByItem.get(cp.menuItemId) || 0) + 1);
+    }
+  }
+
+  const orderedQuantities = Array.from(qtyByItem.values());
+  const avgQtyThreshold =
+    orderedQuantities.length > 0
+      ? Math.max(2, orderedQuantities.reduce((s, q) => s + q, 0) / orderedQuantities.length)
+      : 3;
+
+  type MatrixDish = {
+    id: string;
+    name: string;
+    categoryName: string;
+    price: number;
+    qty: number;
+    revenue: number;
+    avgRating: number;
+    ratingCount: number;
+    complaintCount: number;
+  };
+  const stars: MatrixDish[] = [];
+  const fixNow: MatrixDish[] = [];
+  const hiddenGems: MatrixDish[] = [];
+  const deadWeight: MatrixDish[] = [];
+
+  for (const mi of allMenuItems) {
+    const entry: MatrixDish = {
+      id: mi.id,
+      name: mi.name,
+      categoryName: mi.category?.name || 'Menu',
+      price: Number(mi.price),
+      qty: qtyByItem.get(mi.id) || 0,
+      revenue: Math.round((revByItem.get(mi.id) || 0) * 100) / 100,
+      avgRating: Number(mi.avgRating || 0),
+      ratingCount: mi.ratingCount || 0,
+      complaintCount: complaintsByItem.get(mi.id) || 0,
+    };
+
+    const isHighVolume = entry.qty >= avgQtyThreshold;
+    const isQualityIssue = (entry.ratingCount > 0 && entry.avgRating < 3.6) || entry.complaintCount >= 2;
+    const isLovedLowVol = !isHighVolume && entry.ratingCount >= 2 && entry.avgRating >= 4.2;
+
+    if (isQualityIssue && entry.qty > 0) {
+      fixNow.push(entry);
+    } else if (isHighVolume) {
+      stars.push(entry);
+    } else if (isLovedLowVol) {
+      hiddenGems.push(entry);
+    } else if (entry.qty <= Math.max(1, Math.floor(avgQtyThreshold * 0.35))) {
+      deadWeight.push(entry);
+    }
+  }
+
+  stars.sort((a, b) => b.revenue - a.revenue);
+  fixNow.sort((a, b) => b.complaintCount - a.complaintCount || a.avgRating - b.avgRating);
+  hiddenGems.sort((a, b) => b.avgRating - a.avgRating || b.ratingCount - a.ratingCount);
+  deadWeight.sort((a, b) => a.qty - b.qty);
+
+  const topComplainedDishes = allMenuItems
+    .map((mi) => ({
+      id: mi.id,
+      name: mi.name,
+      complaintCount: complaintsByItem.get(mi.id) || 0,
+      avgRating: Number(mi.avgRating || 0),
+      ratingCount: mi.ratingCount || 0,
+    }))
+    .filter((d) => d.complaintCount > 0 || (d.ratingCount > 0 && d.avgRating < 3.8))
+    .sort((a, b) => b.complaintCount - a.complaintCount || a.avgRating - b.avgRating)
+    .slice(0, 5);
+
+  const voidMap = new Map<string, { reason: string; count: number; lostValue: number }>();
+  for (const vo of voidedOrdersRaw) {
+    const reason = (vo.cancelReason || 'Cancelled without note').trim();
+    const cur = voidMap.get(reason) || { reason, count: 0, lostValue: 0 };
+    cur.count += 1;
+    cur.lostValue += Number(vo.totalAmount || 0);
+    voidMap.set(reason, cur);
+  }
+  const topVoidReasons = Array.from(voidMap.values())
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 5)
+    .map((v) => ({ ...v, lostValue: Math.round(v.lostValue * 100) / 100 }));
+
+  const repeatCustomerPct =
+    totalProfilesCount > 0 ? Math.round((repeatProfilesCount / totalProfilesCount) * 100) : 0;
+
+  const analyticsPayload = {
+    todayOrderCount,
+    todayRevenue: Math.round(todayRevenue * 100) / 100,
+    yesterdayRevenue: Math.round(yesterdayRevenue * 100) / 100,
+    revenueDeltaPct,
+    totalUniqueCustomers: uniqueCustomersCount,
+    repeatCustomerPct,
+    totalTables,
+    activeTables,
+    openComplaintsCount,
+    topDishes,
+    ordersByHour,
+    peakHours,
+    weeklyRevenueByDay,
+    channelShare,
+    quadrants: {
+      stars: stars.slice(0, 8),
+      fixNow: fixNow.slice(0, 8),
+      hiddenGems: hiddenGems.slice(0, 8),
+      deadWeight: deadWeight.slice(0, 8),
+    },
+    topComplainedDishes,
+    topVoidReasons,
+  };
+
+  await redis.set(cacheKey, JSON.stringify(analyticsPayload), 'EX', 20).catch(() => {});
 
   return c.json({
     success: true,
-    data: {
-      todayOrderCount,
-      todayRevenue: Math.round(todayRevenue * 100) / 100,
-      totalUniqueCustomers: uniqueCustomers.length,
-      topDishes,
-      ordersByHour,
-    },
+    data: analyticsPayload,
   });
 });
 
@@ -1186,5 +1828,217 @@ router.delete('/upsell-configs/:id', async (c) => {
     message: 'Upsell config deactivated',
   });
 });
+
+// ─────────────────────────────────────────────
+// MULTI-BRANCH MENU SYNC, .XLSX EXPORT & WEB PUSH
+// ─────────────────────────────────────────────
+
+router.get('/export', async (c) => {
+  const restaurantId = c.get('restaurantId' as any);
+  const from = c.req.query('from');
+  const to = c.req.query('to');
+  const buf = await generateRestaurantExportWorkbook(restaurantId, from, to);
+
+  c.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+  c.header('Content-Disposition', 'attachment; filename="postikk-aaharr-data.xlsx"');
+  return c.body(new Uint8Array(buf));
+});
+
+router.post(
+  '/menus/sync-preview',
+  zValidator(
+    'json',
+    z.object({
+      sourceBranchId: z.string().min(1),
+      targetBranchIds: z.array(z.string().min(1)).min(1),
+      includePrices: z.boolean().default(true),
+    })
+  ),
+  async (c) => {
+    const restaurantId = c.get('restaurantId' as any);
+    const body = c.req.valid('json');
+
+    const sourceMenu = await db.menu.findFirst({
+      where: { restaurantId, OR: [{ branchId: body.sourceBranchId }, { branchId: null }] },
+      include: { categories: { include: { items: true } } },
+    });
+    if (!sourceMenu) return c.json({ success: false, message: 'Source menu not found' }, 404);
+
+    const sourceItems = sourceMenu.categories.flatMap((cat) =>
+      cat.items.map((it) => ({ ...it, categoryName: cat.name }))
+    );
+
+    const previews: any[] = [];
+    for (const branchId of body.targetBranchIds) {
+      const targetMenu = await db.menu.findFirst({
+        where: { restaurantId, branchId },
+        include: { categories: { include: { items: true } } },
+      });
+      const existingMap = new Map(
+        (targetMenu?.categories || []).flatMap((cat) =>
+          cat.items.map((it) => [`${cat.name}::${it.name}`, it] as const)
+        )
+      );
+
+      let newDishes = 0;
+      let priceChanges = 0;
+      for (const sItem of sourceItems) {
+        const match = existingMap.get(`${sItem.categoryName}::${sItem.name}`);
+        if (!match) newDishes++;
+        else if (body.includePrices && Number(match.price) !== Number(sItem.price)) priceChanges++;
+      }
+      previews.push({ branchId, newDishes, priceChanges });
+    }
+
+    return c.json({ success: true, data: previews });
+  }
+);
+
+router.post(
+  '/menus/sync-apply',
+  zValidator(
+    'json',
+    z.object({
+      sourceBranchId: z.string().min(1),
+      targetBranchIds: z.array(z.string().min(1)).min(1),
+      includePrices: z.boolean().default(true),
+    })
+  ),
+  async (c) => {
+    const restaurantId = c.get('restaurantId' as any);
+    const body = c.req.valid('json');
+    await BillingService.assertFeatureEnabled(restaurantId, 'MULTI_BRANCH');
+
+    const sourceMenu = await db.menu.findFirst({
+      where: { restaurantId, OR: [{ branchId: body.sourceBranchId }, { branchId: null }] },
+      include: { categories: { include: { items: true }, orderBy: { sortOrder: 'asc' } } },
+    });
+    if (!sourceMenu) return c.json({ success: false, message: 'Source menu not found' }, 404);
+
+    const snapshot: Array<{ itemId: string; oldPrice: number }> = [];
+
+    await db.$transaction(async (tx) => {
+      for (const branchId of body.targetBranchIds) {
+        let targetMenu = await tx.menu.findFirst({
+          where: { restaurantId, branchId },
+          include: { categories: { include: { items: true } } },
+        });
+        if (!targetMenu) {
+          targetMenu = await tx.menu.create({
+            data: { restaurantId, branchId, name: `${sourceMenu.name}`, isActive: true },
+            include: { categories: { include: { items: true } } },
+          });
+        }
+
+        const catMap = new Map(targetMenu.categories.map((cat) => [cat.name, cat]));
+        for (const sCat of sourceMenu.categories) {
+          let tCat = catMap.get(sCat.name);
+          if (!tCat) {
+            tCat = await tx.menuCategory.create({
+              data: {
+                menuId: targetMenu.id,
+                name: sCat.name,
+                sortOrder: sCat.sortOrder,
+                isActive: sCat.isActive,
+              },
+              include: { items: true },
+            });
+          }
+
+          const itemMap = new Map(tCat.items.map((it) => [it.name, it]));
+          for (const sItem of sCat.items) {
+            const tItem = itemMap.get(sItem.name);
+            if (!tItem) {
+              await tx.menuItem.create({
+                data: {
+                  categoryId: tCat.id,
+                  name: sItem.name,
+                  nameHi: sItem.nameHi,
+                  description: sItem.description,
+                  price: sItem.price,
+                  imageUrl: sItem.imageUrl,
+                  isVeg: sItem.isVeg,
+                  isAvailable: true,
+                  spiceLevel: sItem.spiceLevel,
+                  isChefSpecial: sItem.isChefSpecial,
+                  isBestseller: sItem.isBestseller,
+                  sortOrder: sItem.sortOrder,
+                  modifiers: sItem.modifiers || [],
+                },
+              });
+            } else if (body.includePrices && Number(tItem.price) !== Number(sItem.price)) {
+              snapshot.push({ itemId: tItem.id, oldPrice: Number(tItem.price) });
+              await tx.menuItem.update({
+                where: { id: tItem.id },
+                data: { price: sItem.price },
+              });
+            }
+          }
+        }
+      }
+    });
+
+    const log = await db.menuSyncLog.create({
+      data: {
+        restaurantId,
+        sourceBranchId: body.sourceBranchId,
+        targetBranchIds: body.targetBranchIds,
+        snapshot,
+      },
+    });
+
+    await invalidateMenuCache(restaurantId);
+    return c.json({ success: true, message: 'Branches synced', data: { logId: log.id, updatedPrices: snapshot.length } });
+  }
+);
+
+router.post('/menus/sync-undo/:logId', async (c) => {
+  const restaurantId = c.get('restaurantId' as any);
+  const logId = c.req.param('logId') || '';
+  const log = await db.menuSyncLog.findFirst({ where: { id: logId, restaurantId } });
+  if (!log) return c.json({ success: false, message: 'Sync log not found' }, 404);
+
+  const items = Array.isArray(log.snapshot) ? (log.snapshot as Array<{ itemId: string; oldPrice: number }>) : [];
+  await db.$transaction(
+    items.map((entry) =>
+      db.menuItem.update({
+        where: { id: entry.itemId },
+        data: { price: entry.oldPrice },
+      })
+    )
+  );
+  await invalidateMenuCache(restaurantId);
+  return c.json({ success: true, message: `Restored ${items.length} prices` });
+});
+
+router.get('/push/vapid-public-key', (c) => {
+  return c.json({ success: true, data: { publicKey: getPublicVapidKey() } });
+});
+
+router.post(
+  '/push/subscribe',
+  zValidator(
+    'json',
+    z.object({
+      endpoint: z.string().url(),
+      keys: z.object({ p256dh: z.string().min(1), auth: z.string().min(1) }),
+    })
+  ),
+  async (c) => {
+    const user = c.get('user');
+    const body = c.req.valid('json');
+    await db.pushSubscription.upsert({
+      where: { endpoint: body.endpoint },
+      update: { staffId: user.userId, p256dh: body.keys.p256dh, auth: body.keys.auth },
+      create: {
+        staffId: user.userId,
+        endpoint: body.endpoint,
+        p256dh: body.keys.p256dh,
+        auth: body.keys.auth,
+      },
+    });
+    return c.json({ success: true, message: 'Push subscription saved' });
+  }
+);
 
 export const ownerRouter = router;

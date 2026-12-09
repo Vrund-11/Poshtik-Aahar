@@ -3,21 +3,20 @@ import { zValidator } from '@hono/zod-validator';
 
 import { db } from '@foodmart/database';
 import { submitComplaintSchema } from '@foodmart/shared';
-import { authMiddleware } from '../../middleware/auth';
+import { authMiddleware, optionalAuthMiddleware } from '../../middleware/auth';
 import { rbacMiddleware } from '../../middleware/rbac';
+import { rateLimit } from '../../middleware/rateLimit';
 import { analyzeComplaint } from '../../jobs/analyzeComplaint';
 
 const router = new Hono();
 
-// All complaint endpoints require authentication
-router.use('*', authMiddleware());
-
 // ─────────────────────────────────────────────
-// POST /complaints (Customer submits complaint)
+// POST /complaints (Authenticated Customer OR Verified X-Guest-Token Session)
 // ─────────────────────────────────────────────
-router.post('/', zValidator('json', submitComplaintSchema), async (c) => {
+router.post('/', rateLimit({ keyPrefix: 'complaint_post', windowSec: 60, max: 6 }), optionalAuthMiddleware(), zValidator('json', submitComplaintSchema), async (c) => {
   const user = c.get('user');
-  const { restaurantId, orderId, rawText, rating } = c.req.valid('json');
+  const guestToken = c.req.header('X-Guest-Token') || undefined;
+  const { restaurantId, orderId, menuItemId, rawText, rating } = c.req.valid('json');
 
   // Verify restaurant exists
   const restaurant = await db.restaurant.findUnique({
@@ -29,12 +28,37 @@ router.post('/', zValidator('json', submitComplaintSchema), async (c) => {
     return c.json({ success: false, message: 'Restaurant not found' });
   }
 
+  let verifiedCustomerId: string | null = user?.userId || null;
+
+  if (!verifiedCustomerId) {
+    if (!guestToken && !orderId) {
+      return c.json({ success: false, message: 'Unauthorized: Customer login or table session required' }, 401);
+    }
+    if (guestToken) {
+      const session = await db.tableSession.findUnique({
+        where: { guestToken },
+        include: { table: { include: { floor: { include: { branch: true } } } } },
+      });
+      if (!session || session.table.floor.branch.restaurantId !== restaurantId) {
+        return c.json({ success: false, message: 'Unauthorized: Invalid table guest token' }, 401);
+      }
+      verifiedCustomerId = session.customerId;
+    } else if (orderId) {
+      const order = await db.order.findFirst({ where: { id: orderId, restaurantId } });
+      if (!order) {
+        return c.json({ success: false, message: 'Unauthorized: Order not found for restaurant' }, 401);
+      }
+      verifiedCustomerId = order.customerId;
+    }
+  }
+
   // Save complaint immediately
   const complaint = await db.complaint.create({
     data: {
       restaurantId,
-      customerId: user.userId,
+      customerId: verifiedCustomerId,
       orderId: orderId || null,
+      menuItemId: menuItemId || null,
       rawText,
       rating: rating || null,
       isAnalyzed: false,
@@ -65,7 +89,7 @@ router.post('/', zValidator('json', submitComplaintSchema), async (c) => {
 // ─────────────────────────────────────────────
 // GET /complaints/restaurant/:restaurantId (Owner views complaints)
 // ─────────────────────────────────────────────
-router.get('/restaurant/:restaurantId', rbacMiddleware(['OWNER']), async (c) => {
+router.get('/restaurant/:restaurantId', authMiddleware(), rbacMiddleware(['OWNER']), async (c) => {
   const user = c.get('user');
   const restaurantId = c.req.param('restaurantId');
 
@@ -135,7 +159,7 @@ router.get('/restaurant/:restaurantId', rbacMiddleware(['OWNER']), async (c) => 
 // ─────────────────────────────────────────────
 // PATCH /complaints/:id/resolve (Owner resolves complaint)
 // ─────────────────────────────────────────────
-router.patch('/:id/resolve', rbacMiddleware(['OWNER']), async (c) => {
+router.patch('/:id/resolve', authMiddleware(), rbacMiddleware(['OWNER']), async (c) => {
   const user = c.get('user');
   const id = c.req.param('id');
 

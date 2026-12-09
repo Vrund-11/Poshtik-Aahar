@@ -8,16 +8,28 @@ import { db } from '@foodmart/database';
 import { registerCustomerSchema, loginCustomerSchema, loginStaffSchema } from '@foodmart/shared';
 import { signAccessToken, signRefreshToken, verifyRefreshToken } from '../../lib/jwt';
 import { hashPassword, verifyPassword } from '../../lib/password';
-import { setRefreshTokenCookie, clearRefreshTokenCookie } from '../../lib/cookie';
+import {
+  setRefreshTokenCookie,
+  clearRefreshTokenCookie,
+  setAccessTokenCookie,
+  clearAccessTokenCookie,
+} from '../../lib/cookie';
 import { env } from '../../config/env';
+import { redis } from '../../config/redis';
+import { rateLimit } from '../../middleware/rateLimit';
+import { authMiddleware } from '../../middleware/auth';
 
 const router = new Hono();
+
+function hashTokenKey(token: string): string {
+  return crypto.createHash('sha256').update(token).digest('hex');
+}
 
 // ─────────────────────────────────────────────
 // CUSTOMER AUTH ENDPOINTS
 // ─────────────────────────────────────────────
 
-router.post('/customer/register', zValidator('json', registerCustomerSchema), async (c) => {
+router.post('/customer/register', rateLimit({ keyPrefix: 'cust_reg', windowSec: 60, max: 10 }), zValidator('json', registerCustomerSchema), async (c) => {
   const { name, phone, email, password } = c.req.valid('json');
 
   // Check if duplicate email or phone exists
@@ -52,7 +64,7 @@ router.post('/customer/register', zValidator('json', registerCustomerSchema), as
   });
 
   // Generate tokens
-  const payload = { userId: customer.id, email: customer.email };
+  const payload = { userId: customer.id, email: customer.email || '' };
   const accessToken = signAccessToken(payload);
   const refreshToken = signRefreshToken(payload);
 
@@ -67,8 +79,9 @@ router.post('/customer/register', zValidator('json', registerCustomerSchema), as
     },
   });
 
-  // Set httpOnly cookie
+  // Set httpOnly cookies
   setRefreshTokenCookie(c, 'customerRefreshToken', refreshToken);
+  setAccessTokenCookie(c, 'foodmood_token', accessToken);
 
   return c.json({
     success: true,
@@ -82,7 +95,7 @@ router.post('/customer/register', zValidator('json', registerCustomerSchema), as
   });
 });
 
-router.post('/customer/login', zValidator('json', loginCustomerSchema), async (c) => {
+router.post('/customer/login', rateLimit({ keyPrefix: 'cust_login', windowSec: 60, max: 10 }), zValidator('json', loginCustomerSchema), async (c) => {
   const { email, password } = c.req.valid('json');
 
   // Find customer
@@ -90,7 +103,7 @@ router.post('/customer/login', zValidator('json', loginCustomerSchema), async (c
     where: { email },
   });
 
-  if (!customer || !customer.isActive) {
+  if (!customer || !customer.isActive || !customer.passwordHash) {
     c.status(401);
     return c.json({
       success: false,
@@ -109,7 +122,7 @@ router.post('/customer/login', zValidator('json', loginCustomerSchema), async (c
   }
 
   // Generate tokens
-  const payload = { userId: customer.id, email: customer.email };
+  const payload = { userId: customer.id, email: customer.email || '' };
   const accessToken = signAccessToken(payload);
   const refreshToken = signRefreshToken(payload);
 
@@ -124,8 +137,9 @@ router.post('/customer/login', zValidator('json', loginCustomerSchema), async (c
     },
   });
 
-  // Set httpOnly cookie
+  // Set httpOnly cookies
   setRefreshTokenCookie(c, 'customerRefreshToken', refreshToken);
+  setAccessTokenCookie(c, 'foodmood_token', accessToken);
 
   return c.json({
     success: true,
@@ -143,6 +157,7 @@ router.post('/customer/logout', async (c) => {
   const refreshToken = getCookie(c, 'customerRefreshToken');
 
   if (refreshToken) {
+    await redis.del(`refresh_grace:cust:${hashTokenKey(refreshToken)}`).catch(() => {});
     try {
       await db.customerSession.delete({
         where: { refreshToken },
@@ -153,10 +168,32 @@ router.post('/customer/logout', async (c) => {
   }
 
   clearRefreshTokenCookie(c, 'customerRefreshToken');
+  clearAccessTokenCookie(c, 'foodmood_token');
 
   return c.json({
     success: true,
     message: 'Logged out successfully',
+  });
+});
+
+router.get('/customer/me', authMiddleware(), async (c) => {
+  const user = c.get('user');
+  const customer = await db.customer.findUnique({
+    where: { id: user.userId },
+    select: { id: true, name: true, email: true, phone: true, isActive: true },
+  });
+  if (!customer || !customer.isActive) {
+    return c.json({ success: false, message: 'Customer account inactive' }, 401);
+  }
+  return c.json({
+    success: true,
+    data: {
+      userId: customer.id,
+      id: customer.id,
+      name: customer.name,
+      email: customer.email,
+      phone: customer.phone,
+    },
   });
 });
 
@@ -172,8 +209,30 @@ router.post('/customer/refresh', async (c) => {
   }
 
   try {
-    // Verify token
+    // Verify token signature
     const decoded = verifyRefreshToken(refreshToken);
+
+    // Check active customer account
+    const customer = await db.customer.findUnique({
+      where: { id: decoded.userId },
+      select: { id: true, email: true, isActive: true },
+    });
+    if (!customer || !customer.isActive) {
+      clearRefreshTokenCookie(c, 'customerRefreshToken');
+      clearAccessTokenCookie(c, 'foodmood_token');
+      c.status(401);
+      return c.json({ success: false, message: 'Account inactive' });
+    }
+
+    // Check narrow 10s grace window for concurrent rotation races (only set when DB rotation succeeded)
+    const graceKey = `refresh_grace:cust:${hashTokenKey(refreshToken)}`;
+    const graceRaw = await redis.get(graceKey);
+    if (graceRaw) {
+      const grace = JSON.parse(graceRaw) as { accessToken: string; refreshToken: string };
+      setRefreshTokenCookie(c, 'customerRefreshToken', grace.refreshToken);
+      setAccessTokenCookie(c, 'foodmood_token', grace.accessToken);
+      return c.json({ success: true, accessToken: grace.accessToken });
+    }
 
     // Verify session in DB
     const session = await db.customerSession.findUnique({
@@ -182,6 +241,7 @@ router.post('/customer/refresh', async (c) => {
 
     if (!session || session.expiresAt < new Date()) {
       clearRefreshTokenCookie(c, 'customerRefreshToken');
+      clearAccessTokenCookie(c, 'foodmood_token');
       c.status(401);
       return c.json({
         success: false,
@@ -190,7 +250,7 @@ router.post('/customer/refresh', async (c) => {
     }
 
     // Generate new pair
-    const payload = { userId: decoded.userId, email: decoded.email };
+    const payload = { userId: customer.id, email: customer.email || '' };
     const newAccessToken = signAccessToken(payload);
     const newRefreshToken = signRefreshToken(payload);
 
@@ -205,8 +265,16 @@ router.post('/customer/refresh', async (c) => {
       },
     });
 
-    // Set new cookie
+    await redis.set(
+      graceKey,
+      JSON.stringify({ accessToken: newAccessToken, refreshToken: newRefreshToken }),
+      'EX',
+      10
+    );
+
+    // Set new HttpOnly cookies
     setRefreshTokenCookie(c, 'customerRefreshToken', newRefreshToken);
+    setAccessTokenCookie(c, 'foodmood_token', newAccessToken);
 
     return c.json({
       success: true,
@@ -214,6 +282,7 @@ router.post('/customer/refresh', async (c) => {
     });
   } catch (e) {
     clearRefreshTokenCookie(c, 'customerRefreshToken');
+    clearAccessTokenCookie(c, 'foodmood_token');
     c.status(401);
     return c.json({
       success: false,
@@ -222,11 +291,106 @@ router.post('/customer/refresh', async (c) => {
   }
 });
 
+const selfRegisterRestaurantSchema = z.object({
+  restaurantName: z.string().min(2),
+  cuisineType: z.string().optional(),
+  address: z.string().min(5),
+  ownerName: z.string().min(2),
+  email: z.string().email(),
+  phone: z.string().min(10),
+  password: z.string().min(6),
+});
+
+router.post('/restaurant/register', rateLimit({ keyPrefix: 'rest_reg', windowSec: 60, max: 5 }), zValidator('json', selfRegisterRestaurantSchema), async (c) => {
+  const { restaurantName, cuisineType, address, ownerName, email, phone, password } = c.req.valid('json');
+
+  const existing = await db.staff.findUnique({ where: { email } });
+  if (existing) {
+    c.status(400);
+    return c.json({ success: false, message: 'Email is already registered as a staff account' });
+  }
+
+  const passwordHash = await hashPassword(password);
+  const planExpiresAt = new Date();
+  planExpiresAt.setDate(planExpiresAt.getDate() + 30);
+
+  const { restaurant, owner } = await db.$transaction(async (tx) => {
+    const rest = await tx.restaurant.create({
+      data: {
+        name: restaurantName,
+        cuisineType: cuisineType || 'Multi-Cuisine',
+        plan: 'TRIAL',
+        status: 'TRIAL',
+        planExpiresAt,
+        securityMode: 'OPEN',
+      },
+    });
+
+    const staff = await tx.staff.create({
+      data: {
+        restaurantId: rest.id,
+        name: ownerName,
+        email,
+        phone,
+        role: 'OWNER',
+        passwordHash,
+        isActive: true,
+      },
+    });
+
+    await tx.menu.create({ data: { restaurantId: rest.id, name: 'Main Menu', isActive: true } });
+    await tx.taxConfig.create({ data: { restaurantId: rest.id, gstPercent: 5.0, cgstPercent: 2.5, sgstPercent: 2.5, isActive: true } });
+    await tx.loyaltyConfig.create({ data: { restaurantId: rest.id, pointsPerHundred: 1.0, isActive: true } });
+
+    const branch = await tx.branch.create({
+      data: { restaurantId: rest.id, name: 'Main Branch', address, phone },
+    });
+    const floor = await tx.floor.create({
+      data: { branchId: branch.id, name: 'Ground Floor', sortOrder: 1 },
+    });
+    for (let num = 1; num <= 4; num++) {
+      await tx.table.create({
+        data: { floorId: floor.id, number: num, capacity: 4, status: 'AVAILABLE' },
+      });
+    }
+
+    return { restaurant: rest, owner: staff };
+  });
+
+  const payload = {
+    userId: owner.id,
+    email: owner.email,
+    role: owner.role,
+    name: owner.name,
+    restaurantId: restaurant.id,
+  };
+  const accessToken = signAccessToken(payload);
+  const refreshToken = signRefreshToken(payload);
+
+  const expiresAt = new Date();
+  expiresAt.setDate(expiresAt.getDate() + 30);
+  await db.staffSession.create({ data: { staffId: owner.id, refreshToken, expiresAt } });
+  setRefreshTokenCookie(c, 'staffRefreshToken', refreshToken);
+  setAccessTokenCookie(c, 'staff_token', accessToken);
+
+  return c.json({
+    success: true,
+    accessToken,
+    user: {
+      id: owner.id,
+      name: owner.name,
+      email: owner.email,
+      role: owner.role,
+      restaurantId: restaurant.id,
+    },
+  });
+});
+
 // ─────────────────────────────────────────────
 // STAFF & ADMIN AUTH ENDPOINTS
 // ─────────────────────────────────────────────
 
-router.post('/staff/login', zValidator('json', loginStaffSchema), async (c) => {
+router.post('/staff/login', rateLimit({ keyPrefix: 'staff_login', windowSec: 60, max: 10 }), zValidator('json', loginStaffSchema), async (c) => {
   const { email, password } = c.req.valid('json');
 
   // 1. Try to find user in Staff table
@@ -257,19 +421,11 @@ router.post('/staff/login', zValidator('json', loginStaffSchema), async (c) => {
         });
       }
 
-      if (restaurant.planExpiresAt < new Date()) {
-        // Auto-suspend: transition status to EXPIRED in database
-        if (restaurant.status !== 'EXPIRED') {
-          await db.restaurant.update({
-            where: { id: restaurant.id },
-            data: { status: 'EXPIRED' },
-          });
-        }
-
-        c.status(403);
-        return c.json({
-          success: false,
-          message: 'Restaurant subscription plan has expired. Please contact administration.',
+      if (restaurant.planExpiresAt < new Date() && restaurant.plan !== 'BASIC') {
+        // Gracefully downgrade expired TRIAL/GROWTH to Free Starter BASIC instead of locking owner out
+        await db.restaurant.update({
+          where: { id: restaurant.id },
+          data: { plan: 'BASIC', status: 'ACTIVE' },
         });
       }
     }
@@ -306,8 +462,9 @@ router.post('/staff/login', zValidator('json', loginStaffSchema), async (c) => {
       },
     });
 
-    // Set httpOnly cookie
+    // Set httpOnly cookies
     setRefreshTokenCookie(c, 'staffRefreshToken', refreshToken);
+    setAccessTokenCookie(c, 'staff_token', accessToken);
 
     return c.json({
       success: true,
@@ -318,6 +475,11 @@ router.post('/staff/login', zValidator('json', loginStaffSchema), async (c) => {
         email: staff.email,
         role: staff.role,
         restaurantId: staff.restaurantId,
+        mustChangePassword: staff.mustChangePassword,
+        permissionsOverride: staff.permissionsOverride,
+        setupCompleted: restaurant?.setupCompleted ?? true,
+        rolePermissions: restaurant?.rolePermissions ?? {},
+        enabledModules: restaurant?.enabledModules ?? [],
       },
     });
   }
@@ -359,8 +521,9 @@ router.post('/staff/login', zValidator('json', loginStaffSchema), async (c) => {
       },
     });
 
-    // Set httpOnly cookie
+    // Set httpOnly cookies
     setRefreshTokenCookie(c, 'staffRefreshToken', refreshToken);
+    setAccessTokenCookie(c, 'admin_token', accessToken);
 
     return c.json({
       success: true,
@@ -385,6 +548,7 @@ router.post('/staff/logout', async (c) => {
   const refreshToken = getCookie(c, 'staffRefreshToken');
 
   if (refreshToken) {
+    await redis.del(`refresh_grace:staff:${hashTokenKey(refreshToken)}`).catch(() => {});
     try {
       // Try to delete from staff sessions
       await db.staffSession.delete({
@@ -403,6 +567,8 @@ router.post('/staff/logout', async (c) => {
   }
 
   clearRefreshTokenCookie(c, 'staffRefreshToken');
+  clearAccessTokenCookie(c, 'staff_token');
+  clearAccessTokenCookie(c, 'admin_token');
 
   return c.json({
     success: true,
@@ -425,18 +591,64 @@ router.post('/staff/refresh', async (c) => {
     // Verify token signature
     const decoded = verifyRefreshToken(refreshToken);
 
-    // Try finding staff session
+    // Narrow 10s grace window ONLY for tokens that were rotated moments ago (never bypasses DB revocation)
+    const graceKey = `refresh_grace:staff:${hashTokenKey(refreshToken)}`;
+    const graceRaw = await redis.get(graceKey);
+    if (graceRaw) {
+      const grace = JSON.parse(graceRaw) as {
+        accessToken: string;
+        refreshToken: string;
+        cookieName: 'staff_token' | 'admin_token';
+      };
+      // Re-verify active status even in grace window
+      if (grace.cookieName === 'staff_token') {
+        const st = await db.staff.findUnique({
+          where: { id: decoded.userId },
+          include: { restaurant: { select: { status: true } } },
+        });
+        if (!st || !st.isActive || st.restaurant?.status === 'SUSPENDED') {
+          clearRefreshTokenCookie(c, 'staffRefreshToken');
+          clearAccessTokenCookie(c, 'staff_token');
+          c.status(401);
+          return c.json({ success: false, message: 'Staff account inactive or suspended' });
+        }
+      }
+      setRefreshTokenCookie(c, 'staffRefreshToken', grace.refreshToken);
+      setAccessTokenCookie(c, grace.cookieName, grace.accessToken);
+      return c.json({ success: true, accessToken: grace.accessToken });
+    }
+
+    // Try finding staff session in DB (required — revoked sessions are strictly rejected)
     const staffSession = await db.staffSession.findUnique({
       where: { refreshToken },
+      include: {
+        staff: {
+          include: {
+            restaurant: { select: { status: true } },
+          },
+        },
+      },
     });
 
     if (staffSession && staffSession.expiresAt >= new Date()) {
-      const payload = { 
-        userId: decoded.userId, 
-        email: decoded.email, 
-        role: decoded.role,
-        name: decoded.name,
-        restaurantId: decoded.restaurantId
+      const staff = staffSession.staff;
+      if (!staff || !staff.isActive || staff.restaurant?.status === 'SUSPENDED') {
+        await db.staffSession.delete({ where: { id: staffSession.id } }).catch(() => {});
+        clearRefreshTokenCookie(c, 'staffRefreshToken');
+        clearAccessTokenCookie(c, 'staff_token');
+        c.status(401);
+        return c.json({
+          success: false,
+          message: 'Account inactive or restaurant suspended',
+        });
+      }
+
+      const payload = {
+        userId: staff.id,
+        email: staff.email,
+        role: staff.role,
+        name: staff.name,
+        restaurantId: staff.restaurantId,
       };
       const newAccessToken = signAccessToken(payload);
       const newRefreshToken = signRefreshToken(payload);
@@ -444,18 +656,27 @@ router.post('/staff/refresh', async (c) => {
       const expiresAt = new Date();
       expiresAt.setDate(expiresAt.getDate() + 30);
 
-      try {
-        await db.staffSession.update({
-          where: { refreshToken },
-          data: {
-            refreshToken: newRefreshToken,
-            expiresAt,
-          },
-        });
-        setRefreshTokenCookie(c, 'staffRefreshToken', newRefreshToken);
-      } catch (err) {
-        // Ignore prisma update error if already rotated
-      }
+      await db.staffSession.update({
+        where: { id: staffSession.id },
+        data: {
+          refreshToken: newRefreshToken,
+          expiresAt,
+        },
+      });
+
+      await redis.set(
+        graceKey,
+        JSON.stringify({
+          accessToken: newAccessToken,
+          refreshToken: newRefreshToken,
+          cookieName: 'staff_token',
+        }),
+        'EX',
+        10
+      );
+
+      setRefreshTokenCookie(c, 'staffRefreshToken', newRefreshToken);
+      setAccessTokenCookie(c, 'staff_token', newAccessToken);
 
       return c.json({
         success: true,
@@ -463,17 +684,18 @@ router.post('/staff/refresh', async (c) => {
       });
     }
 
-    // Try finding admin session
+    // Try finding admin session in DB (required)
     const adminSession = await db.adminSession.findUnique({
       where: { refreshToken },
+      include: { admin: true },
     });
 
-    if (adminSession && adminSession.expiresAt >= new Date()) {
-      const payload = { 
-        userId: decoded.userId, 
-        email: decoded.email, 
+    if (adminSession && adminSession.expiresAt >= new Date() && adminSession.admin) {
+      const payload = {
+        userId: adminSession.admin.id,
+        email: adminSession.admin.email,
         role: 'ADMIN',
-        name: decoded.name
+        name: adminSession.admin.name,
       };
       const newAccessToken = signAccessToken(payload);
       const newRefreshToken = signRefreshToken(payload);
@@ -481,18 +703,27 @@ router.post('/staff/refresh', async (c) => {
       const expiresAt = new Date();
       expiresAt.setDate(expiresAt.getDate() + 30);
 
-      try {
-        await db.adminSession.update({
-          where: { refreshToken },
-          data: {
-            refreshToken: newRefreshToken,
-            expiresAt,
-          },
-        });
-        setRefreshTokenCookie(c, 'staffRefreshToken', newRefreshToken);
-      } catch (err) {
-        // Ignore prisma update error if already rotated
-      }
+      await db.adminSession.update({
+        where: { id: adminSession.id },
+        data: {
+          refreshToken: newRefreshToken,
+          expiresAt,
+        },
+      });
+
+      await redis.set(
+        graceKey,
+        JSON.stringify({
+          accessToken: newAccessToken,
+          refreshToken: newRefreshToken,
+          cookieName: 'admin_token',
+        }),
+        'EX',
+        10
+      );
+
+      setRefreshTokenCookie(c, 'staffRefreshToken', newRefreshToken);
+      setAccessTokenCookie(c, 'admin_token', newAccessToken);
 
       return c.json({
         success: true,
@@ -500,32 +731,19 @@ router.post('/staff/refresh', async (c) => {
       });
     }
 
-    // If signature is valid, fallback to returning access token to prevent SPA concurrent refresh lockouts
-    if (decoded && decoded.userId) {
-      const role = decoded.role || (decoded.email === env.ADMIN_EMAIL ? 'ADMIN' : 'MANAGER');
-      const payload = { 
-        userId: decoded.userId, 
-        email: decoded.email, 
-        role,
-        name: decoded.name,
-        restaurantId: decoded.restaurantId
-      };
-      const accessToken = signAccessToken(payload);
-      return c.json({
-        success: true,
-        accessToken,
-      });
-    }
-
-    // Invalid or expired session in DB
+    // Invalid, expired, or revoked session in DB — strictly reject (no JWT-only fallback)
     clearRefreshTokenCookie(c, 'staffRefreshToken');
+    clearAccessTokenCookie(c, 'staff_token');
+    clearAccessTokenCookie(c, 'admin_token');
     c.status(401);
     return c.json({
       success: false,
-      message: 'Invalid or expired session',
+      message: 'Invalid or revoked session',
     });
   } catch (e) {
     clearRefreshTokenCookie(c, 'staffRefreshToken');
+    clearAccessTokenCookie(c, 'staff_token');
+    clearAccessTokenCookie(c, 'admin_token');
     c.status(401);
     return c.json({
       success: false,
@@ -534,11 +752,43 @@ router.post('/staff/refresh', async (c) => {
   }
 });
 
+// Single-use 60-second opaque SSE ticket so JWTs never appear in URLs or proxy logs
+router.post('/sse-ticket', authMiddleware(), async (c) => {
+  const user = c.get('user');
+  if (user.role !== 'ADMIN') {
+    const staff = await db.staff.findUnique({
+      where: { id: user.userId },
+      select: { id: true, restaurantId: true, role: true, isActive: true },
+    });
+    if (!staff || !staff.isActive) {
+      return c.json({ success: false, message: 'Forbidden' }, 403);
+    }
+  }
+
+  const ticket = crypto.randomBytes(32).toString('hex');
+  await redis.set(
+    `sse_ticket:${ticket}`,
+    JSON.stringify({
+      userId: user.userId,
+      email: user.email,
+      role: user.role,
+      restaurantId: user.restaurantId,
+    }),
+    'EX',
+    60
+  );
+
+  return c.json({
+    success: true,
+    data: { ticket, expiresInSec: 60 },
+  });
+});
+
 // ─────────────────────────────────────────────
 // PASSWORD RESET ENDPOINTS (OWNER ONLY)
 // ─────────────────────────────────────────────
 
-router.post('/forgot-password', zValidator('json', z.object({
+router.post('/forgot-password', rateLimit({ keyPrefix: 'forgot_pw', windowSec: 60, max: 5 }), zValidator('json', z.object({
   email: z.string().email('Invalid email address'),
 })), async (c) => {
   const { email } = c.req.valid('json');
@@ -591,10 +841,10 @@ router.post('/forgot-password', zValidator('json', z.object({
       body: JSON.stringify({
         from: env.RESEND_FROM || 'noreply@foodmart.com',
         to: email,
-        subject: 'Reset your password - Foodmart Restaurant OS',
+        subject: 'Reset your password - PostiKK Aaharr Restaurant OS',
         html: `
           <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #eee; border-radius: 10px;">
-            <h2 style="color: #4f46e5;">Foodmart Restaurant OS</h2>
+            <h2 style="color: #4f46e5;">PostiKK Aaharr Restaurant OS</h2>
             <p>Hello ${owner.name},</p>
             <p>You requested a password reset for your restaurant owner account. Please click the button below to set a new password:</p>
             <div style="margin: 30px 0; text-align: center;">
@@ -620,7 +870,7 @@ router.post('/forgot-password', zValidator('json', z.object({
   });
 });
 
-router.post('/reset-password', zValidator('json', z.object({
+router.post('/reset-password', rateLimit({ keyPrefix: 'reset_pw', windowSec: 60, max: 10 }), zValidator('json', z.object({
   token: z.string().min(1, 'Token is required'),
   password: z.string().min(6, 'Password must be at least 6 characters'),
 })), async (c) => {
@@ -681,5 +931,71 @@ router.post('/reset-password', zValidator('json', z.object({
     message: 'Password reset successfully. Please log in with your new password.',
   });
 });
+
+router.get('/staff/me', authMiddleware(), async (c) => {
+  const user = c.get('user');
+  if (user.role === 'ADMIN') {
+    const admin = await db.admin.findUnique({ where: { id: user.userId }, select: { id: true, name: true, email: true } });
+    return c.json({ success: true, data: { ...admin, role: 'ADMIN' } });
+  }
+  const staff = await db.staff.findUnique({
+    where: { id: user.userId },
+    include: {
+      restaurant: {
+        select: {
+          id: true,
+          name: true,
+          setupCompleted: true,
+          rolePermissions: true,
+          enabledModules: true,
+          qrOrderingPaused: true,
+          allowDineIn: true,
+          allowTakeaway: true,
+          allowReservations: true,
+          securityMode: true,
+        },
+      },
+    },
+  });
+  if (!staff || !staff.isActive) {
+    return c.json({ success: false, message: 'Staff account not active' }, 401);
+  }
+  return c.json({
+    success: true,
+    data: {
+      id: staff.id,
+      name: staff.name,
+      email: staff.email,
+      role: staff.role,
+      restaurantId: staff.restaurantId,
+      mustChangePassword: staff.mustChangePassword,
+      permissionsOverride: staff.permissionsOverride,
+      impersonatedBy: (user as any).impersonatedBy || undefined,
+      setupCompleted: staff.restaurant.setupCompleted,
+      rolePermissions: staff.restaurant.rolePermissions,
+      enabledModules: staff.restaurant.enabledModules,
+      restaurant: staff.restaurant,
+    },
+  });
+});
+
+router.post(
+  '/staff/change-first-password',
+  authMiddleware(),
+  zValidator('json', z.object({ newPassword: z.string().min(6, 'Password must be at least 6 characters') })),
+  async (c) => {
+    const user = c.get('user') as any;
+    if (user.impersonatedBy) {
+      return c.json({ success: false, message: 'Forbidden during Admin impersonation session' }, 403);
+    }
+    const { newPassword } = c.req.valid('json');
+    const passwordHash = await hashPassword(newPassword);
+    await db.staff.update({
+      where: { id: user.userId },
+      data: { passwordHash, mustChangePassword: false },
+    });
+    return c.json({ success: true, message: 'Password updated successfully' });
+  }
+);
 
 export const authRouter = router;

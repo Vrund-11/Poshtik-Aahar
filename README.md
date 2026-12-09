@@ -1,43 +1,35 @@
-# Foodmart — Restaurant Experience OS
+# PostiKK Aaharr — Restaurant Operating System
 
-A platform connecting restaurants and customers with QR table ordering, reservations, queue management, live kitchen displays, and analytical insight dashboards.
+Zero-cost Indian Restaurant QR Ordering, Offline Counter POS, Bilingual Kitchen Display (KDS), GST Invoicing, `FM-XXXX` Loyalty & Owner ERP.
+
+> **Cross-Agent Context (Gemini <-> Antigravity):**
+> Start with [GEMINI.md](file:///c:/Users/vrund/OneDrive/Desktop/foodmart/GEMINI.md), [AGENTS.md](file:///c:/Users/vrund/OneDrive/Desktop/foodmart/AGENTS.md), and [docs/context-management/00-ACTIVE-HANDOFF.md](file:///c:/Users/vrund/OneDrive/Desktop/foodmart/docs/context-management/00-ACTIVE-HANDOFF.md).
 
 ## Directory Structure
 
-- `apps/user-app`: Next.js 14 Web App for Customers (Port 3000)
-- `apps/partner-app`: Next.js 14 Manager/Chef/Owner Dashboard (Port 8000)
-- `apps/admin`: Next.js 14 Super Admin (Port 7070)
-- `backend`: Hono.js HTTP & SSE Server (Port 5000)
-- `prisma`: Database schema definitions, migrations, and seeds
-- `packages/shared`: Shared types, validators, and generic fetch api utility
-- `packages/database`: Re-export generated Prisma client
+- `apps/web` — Unified Next.js 14 App Router app (`(marketing)`, `(guest)`, `(pos)`, `(admin)/admin`, port `3000`)
+- `backend` — Hono HTTP & SSE API server (`19` feature modules + `/sse/*`, port `5000`)
+- `packages/shared` (`@foodmart/shared`) — Shared TypeScript types, Zod validators, RBAC helpers, Dish Avatars, API helper
+- `packages/database` (`@foodmart/database`) — Prisma 5 Client wrapper (`db`, `Prisma`)
+- `packages/print-bridge` (`@foodmart/print-bridge`) — Optional silent ESC/POS thermal print daemon (`9100`/USB/LAN)
+- `prisma` — Consolidated schema (`schema.prisma`) & seed (`seed.ts`)
+- `docs` — Architecture blueprints (`01`–`07`), deployment guides & cross-agent context (`docs/context-management/`)
+- `tests` — Playwright E2E suite (`tests/e2e/`)
 
-## Installation & Running
+## Quick Start
 
-Ensure you have Node.js 18+ and npm installed.
-
-1. **Install dependencies:**
-   ```bash
+1. **Install dependencies & generate Prisma 5 client:**
+   ```powershell
    npm install
+   node_modules\.bin\prisma.cmd generate --schema=prisma/schema.prisma
    ```
-
-2. **Generate Database Client:**
-   ```bash
-   npm run db:generate
-   ```
-
-3. **Start Development Server:**
-   This starts the `backend` and `user-app` concurrently:
-   ```bash
+2. **Build shared contracts & start dev servers:**
+   ```powershell
+   npm run build --workspace=packages/shared
    npm run dev
    ```
-
-4. **Start Partner App (manually):**
-   ```bash
-   npm run dev:partner
-   ```
-
-5. **Start Admin App (manually):**
-   ```bash
-   npm run dev:admin
+3. **Run verification gates:**
+   ```powershell
+   npx tsx --test backend/src/tests/v3-unit.ts
+   npm run build
    ```

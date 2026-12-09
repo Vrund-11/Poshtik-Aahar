@@ -2,24 +2,29 @@ import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 
 import { db } from '@foodmart/database';
-import { addToQueueSchema } from '@foodmart/shared';
+import { addToQueueSchema, hasStaffPermission } from '@foodmart/shared';
 import { authMiddleware } from '../../middleware/auth';
 import { rbacMiddleware } from '../../middleware/rbac';
 import { publish } from '../../lib/sse';
 
 const router = new Hono();
 
-// All queue endpoints require auth + MANAGER/OWNER role
+// All queue endpoints require auth + front-of-house staff with QUEUE_RES permission
 router.use('*', authMiddleware());
-router.use('*', rbacMiddleware(['OWNER', 'MANAGER']));
+router.use('*', rbacMiddleware(['OWNER', 'MANAGER', 'CASHIER', 'WAITER']));
 
-// Helper to verify branch belongs to staff's restaurant
+// Helper to verify branch belongs to staff's restaurant & check QUEUE_RES permission
 async function verifyBranchOwnership(userId: string, branchId: string): Promise<{ valid: boolean; restaurantId: string | null }> {
   const staff = await db.staff.findUnique({
     where: { id: userId },
+    include: { restaurant: { select: { rolePermissions: true } } },
   });
 
   if (!staff || !staff.isActive) {
+    return { valid: false, restaurantId: null };
+  }
+
+  if (!hasStaffPermission(staff.role, 'QUEUE_RES', staff.restaurant?.rolePermissions, staff.permissionsOverride)) {
     return { valid: false, restaurantId: null };
   }
 
@@ -158,6 +163,8 @@ router.patch('/:id/call', async (c) => {
 router.patch('/:id/seat', async (c) => {
   const user = c.get('user');
   const id = c.req.param('id');
+  const body = await c.req.json().catch(() => ({}));
+  const targetTableId = typeof body?.tableId === 'string' && body.tableId.trim() ? body.tableId.trim() : null;
 
   const entry = await db.queue.findUnique({ where: { id } });
   if (!entry) {
@@ -178,13 +185,12 @@ router.patch('/:id/seat', async (c) => {
 
   const removedPosition = entry.position;
 
-  const updated = await db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     const seated = await tx.queue.update({
       where: { id },
       data: { status: 'SEATED' },
     });
 
-    // Recalculate positions for remaining active entries
     await tx.queue.updateMany({
       where: {
         branchId: entry.branchId,
@@ -194,18 +200,61 @@ router.patch('/:id/seat', async (c) => {
       data: { position: { decrement: 1 } },
     });
 
-    return seated;
+    let seatedSession: any = null;
+    if (targetTableId) {
+      const tbl = await tx.table.findFirst({
+        where: { id: targetTableId, floor: { branchId: entry.branchId }, status: 'AVAILABLE' },
+        include: { floor: true },
+      });
+      if (tbl) {
+        const cleanPhone = entry.phone.replace(/\D/g, '').slice(-10);
+        const cust = cleanPhone.length >= 10
+          ? await tx.customer.upsert({
+              where: { phone: cleanPhone },
+              update: { name: entry.name },
+              create: { name: entry.name, phone: cleanPhone, isActive: true },
+            })
+          : null;
+        seatedSession = await tx.tableSession.create({
+          data: {
+            tableId: tbl.id,
+            customerId: cust?.id || null,
+            guestName: entry.name,
+            guestPhone: entry.phone,
+            verifyCode: '00',
+            status: 'ACTIVE',
+            verifiedAt: new Date(),
+          },
+        });
+        await tx.table.update({ where: { id: tbl.id }, data: { status: 'SEATED' } });
+        (seatedSession as any).tableNumber = tbl.number;
+        (seatedSession as any).floorName = tbl.floor.name;
+      }
+    }
+
+    return { seated, seatedSession };
   });
 
   publish(`restaurant:${restaurantId}`, 'QUEUE_UPDATE', {
     action: 'SEATED',
-    entry: updated,
+    entry: result.seated,
   });
+
+  if (result.seatedSession) {
+    publish(`restaurant:${restaurantId}`, 'TABLE_SEATED', {
+      tableId: result.seatedSession.tableId,
+      tableNumber: result.seatedSession.tableNumber,
+      floorName: result.seatedSession.floorName,
+      sessionId: result.seatedSession.id,
+    });
+  }
 
   return c.json({
     success: true,
-    message: 'Queue entry seated and removed from queue',
-    data: updated,
+    message: result.seatedSession
+      ? `Seated at Table #${result.seatedSession.tableNumber}`
+      : 'Queue entry seated and removed from queue',
+    data: { ...result.seated, sessionId: result.seatedSession?.id },
   });
 });
 

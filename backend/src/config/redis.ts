@@ -1,12 +1,168 @@
 import Redis from 'ioredis';
 import { env } from './env';
 
-export const redis = new Redis(env.REDIS_URL);
+interface CacheEntry {
+  value: string;
+  expiresAt: number | null;
+}
 
-redis.on('connect', () => {
-  console.log('Redis client connected successfully');
-});
+class InMemoryTTLStore {
+  private store = new Map<string, CacheEntry>();
 
-redis.on('error', (err) => {
-  console.error('Redis client error:', err);
-});
+  get(key: string): string | null {
+    const entry = this.store.get(key);
+    if (!entry) return null;
+    if (entry.expiresAt && entry.expiresAt <= Date.now()) {
+      this.store.delete(key);
+      return null;
+    }
+    return entry.value;
+  }
+
+  set(key: string, value: string, mode?: 'EX', ttlSeconds?: number): 'OK' {
+    const expiresAt =
+      mode === 'EX' && typeof ttlSeconds === 'number'
+        ? Date.now() + ttlSeconds * 1000
+        : null;
+    this.store.set(key, { value, expiresAt });
+    return 'OK';
+  }
+
+  incr(key: string, ttlSeconds: number): number {
+    const existing = this.get(key);
+    const entry = this.store.get(key);
+    const nextVal = existing ? Number(existing) + 1 : 1;
+    const expiresAt = entry?.expiresAt ?? Date.now() + ttlSeconds * 1000;
+    this.store.set(key, { value: String(nextVal), expiresAt });
+    return nextVal;
+  }
+
+  del(...keys: string[]): number {
+    let deleted = 0;
+    for (const key of keys) {
+      if (this.store.delete(key)) deleted++;
+    }
+    return deleted;
+  }
+}
+
+const memoryStore = new InMemoryTTLStore();
+let redisClient: Redis | null = null;
+let redisReady = false;
+
+export const shouldUseRedis =
+  Boolean(env.REDIS_URL) &&
+  env.USE_MEMORY_CACHE !== 'true';
+
+export function isRedisReady(): boolean {
+  return redisReady;
+}
+
+/** Create a dedicated Redis connection (used by Pub/Sub listeners and cache). */
+export function createRedisClient(): Redis | null {
+  if (!shouldUseRedis) return null;
+  const client = new Redis(env.REDIS_URL, {
+    maxRetriesPerRequest: 1,
+    connectTimeout: 1500,
+    retryStrategy: (times) => (times > 3 ? null : 500),
+    lazyConnect: true,
+  });
+  client.on('error', () => {
+    // Suppress unhandled socket crash logs when Redis is not running locally
+  });
+  return client;
+}
+
+const isProductionCluster =
+  env.NODE_ENV === 'production' &&
+  typeof process.env.NODE_APP_INSTANCE === 'string' &&
+  process.env.exec_mode === 'cluster_mode';
+
+if (shouldUseRedis) {
+  redisClient = createRedisClient();
+
+  if (redisClient) {
+    redisClient.on('ready', () => {
+      redisReady = true;
+      console.log('[Cache] Redis client connected successfully');
+    });
+
+    redisClient.on('error', () => {
+      redisReady = false;
+    });
+
+    redisClient.on('close', () => {
+      redisReady = false;
+    });
+
+    redisClient.connect().catch(() => {
+      redisReady = false;
+      if (isProductionCluster) {
+        console.error(
+          '[Cache] FATAL: Redis unavailable in PM2 production cluster mode — refusing split-brain boot.'
+        );
+        process.exit(1);
+      }
+      console.warn('[Cache] Redis unavailable — using zero-cost in-memory TTL cache');
+    });
+  }
+} else {
+  if (isProductionCluster) {
+    console.error('[Cache] FATAL: PM2 production cluster mode requires Redis.');
+    process.exit(1);
+  }
+  console.log('[Cache] Using zero-cost in-memory TTL cache');
+}
+
+export const redis = {
+  async get(key: string): Promise<string | null> {
+    if (redisClient && redisReady) {
+      try {
+        return await redisClient.get(key);
+      } catch {
+        redisReady = false;
+      }
+    }
+    return memoryStore.get(key);
+  },
+
+  async set(key: string, value: string, mode?: 'EX', ttlSeconds?: number): Promise<'OK'> {
+    if (redisClient && redisReady) {
+      try {
+        if (mode === 'EX' && typeof ttlSeconds === 'number') {
+          return await redisClient.set(key, value, 'EX', ttlSeconds);
+        }
+        return await redisClient.set(key, value);
+      } catch {
+        redisReady = false;
+      }
+    }
+    return memoryStore.set(key, value, mode, ttlSeconds);
+  },
+
+  async incr(key: string, ttlSeconds: number): Promise<number> {
+    if (redisClient && redisReady) {
+      try {
+        const count = await redisClient.incr(key);
+        if (count === 1 && ttlSeconds > 0) {
+          await redisClient.expire(key, ttlSeconds);
+        }
+        return count;
+      } catch {
+        redisReady = false;
+      }
+    }
+    return memoryStore.incr(key, ttlSeconds);
+  },
+
+  async del(...keys: string[]): Promise<number> {
+    if (redisClient && redisReady) {
+      try {
+        return await redisClient.del(...keys);
+      } catch {
+        redisReady = false;
+      }
+    }
+    return memoryStore.del(...keys);
+  },
+};

@@ -1,5 +1,8 @@
 import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { env } from '../config/env';
 
 // Check if credentials are placeholder
 const isPlaceholder = (str?: string) => {
@@ -7,20 +10,20 @@ const isPlaceholder = (str?: string) => {
 };
 
 const hasRealCredentials = 
-  !isPlaceholder(process.env.R2_ACCOUNT_ID) &&
-  !isPlaceholder(process.env.R2_ACCESS_KEY_ID) &&
-  !isPlaceholder(process.env.R2_SECRET_ACCESS_KEY) &&
-  !isPlaceholder(process.env.R2_BUCKET_NAME);
+  !isPlaceholder(env.R2_ACCOUNT_ID) &&
+  !isPlaceholder(env.R2_ACCESS_KEY_ID) &&
+  !isPlaceholder(env.R2_SECRET_ACCESS_KEY) &&
+  !isPlaceholder(env.R2_BUCKET_NAME);
 
 let s3Client: S3Client | null = null;
 
 if (hasRealCredentials) {
   s3Client = new S3Client({
     region: 'auto',
-    endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
+    endpoint: `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
     credentials: {
-      accessKeyId: process.env.R2_ACCESS_KEY_ID!,
-      secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
+      accessKeyId: env.R2_ACCESS_KEY_ID!,
+      secretAccessKey: env.R2_SECRET_ACCESS_KEY!,
     },
   });
 } else {
@@ -66,7 +69,7 @@ export const uploadToR2 = async (
   const fileKey = `${crypto.randomUUID()}.${extension}`;
 
   if (s3Client) {
-    const bucket = process.env.R2_BUCKET_NAME!;
+    const bucket = env.R2_BUCKET_NAME!;
     await s3Client.send(
       new PutObjectCommand({
         Bucket: bucket,
@@ -76,13 +79,16 @@ export const uploadToR2 = async (
       })
     );
     
-    const publicUrl = process.env.R2_PUBLIC_URL || `https://pub-placeholder.r2.dev`;
+    const publicUrl = env.R2_PUBLIC_URL || `https://pub-placeholder.r2.dev`;
     // Clean trailing slash
     const baseUrl = publicUrl.endsWith('/') ? publicUrl.slice(0, -1) : publicUrl;
     return `${baseUrl}/${fileKey}`;
   } else {
-    // Return mock URL
-    return `https://mock-r2-storage.foodmart.com/uploads/${fileKey}`;
+    // Local zero-cost persistent fallback when Cloudflare R2 env is not configured
+    const safeDir = path.join(process.cwd(), 'uploads', 'media');
+    fs.mkdirSync(safeDir, { recursive: true });
+    fs.writeFileSync(path.join(safeDir, fileKey), buffer);
+    return `/api/v1/uploads/media/${fileKey}`;
   }
 };
 
@@ -100,7 +106,7 @@ export const deleteFromR2 = async (fileUrl: string): Promise<void> => {
     if (key && !fileUrl.includes('mock-r2-storage')) {
       await s3Client.send(
         new DeleteObjectCommand({
-          Bucket: process.env.R2_BUCKET_NAME!,
+          Bucket: env.R2_BUCKET_NAME!,
           Key: key,
         })
       );

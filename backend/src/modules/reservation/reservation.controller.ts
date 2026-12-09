@@ -3,21 +3,19 @@ import { zValidator } from '@hono/zod-validator';
 
 import { db } from '@foodmart/database';
 import { createReservationSchema, updateReservationStatusSchema } from '@foodmart/shared';
-import { authMiddleware } from '../../middleware/auth';
+import { authMiddleware, optionalAuthMiddleware } from '../../middleware/auth';
 import { rbacMiddleware } from '../../middleware/rbac';
 import { publish } from '../../lib/sse';
+import { OrderRepository } from '../order/order.repository';
 
 const router = new Hono();
 
-// All reservation endpoints require authentication
-router.use('*', authMiddleware());
-
 // ─────────────────────────────────────────────
-// POST /reservations (Customer creates reservation)
+// POST /reservations (Logged-in Customer OR Zero-Login Name + Phone Guest)
 // ─────────────────────────────────────────────
-router.post('/', zValidator('json', createReservationSchema), async (c) => {
-  const user = c.get('user');
-  const { branchId, partySize, date, timeSlot, notes } = c.req.valid('json');
+router.post('/', optionalAuthMiddleware(), zValidator('json', createReservationSchema), async (c) => {
+  const user = c.get('optionalUser') || c.get('user');
+  const { branchId, partySize, date, timeSlot, guestName, guestPhone, notes } = c.req.valid('json');
 
   // Verify branch exists and restaurant is active
   const branch = await db.branch.findUnique({
@@ -55,10 +53,21 @@ router.post('/', zValidator('json', createReservationSchema), async (c) => {
     return c.json({ success: false, message: 'Cannot create a reservation in the past' });
   }
 
+  let resolvedCustomerId: string | null = user?.userId || null;
+  if (!resolvedCustomerId && guestPhone) {
+    const cust = await OrderRepository.upsertGuestCustomer(guestName || 'Guest', guestPhone);
+    resolvedCustomerId = cust.id;
+  }
+  if (!resolvedCustomerId) {
+    return c.json({ success: false, message: 'Please enter Name and 10-digit Phone number to book' }, 400);
+  }
+
   const reservation = await db.reservation.create({
     data: {
       branchId,
-      customerId: user.userId,
+      customerId: resolvedCustomerId,
+      guestName: guestName?.trim() || null,
+      guestPhone: guestPhone?.trim() || null,
       partySize,
       date: reservationDate,
       timeSlot,
@@ -76,8 +85,8 @@ router.post('/', zValidator('json', createReservationSchema), async (c) => {
   // Publish SSE event to restaurant
   publish(`restaurant:${branch.restaurantId}`, 'NEW_RESERVATION', {
     reservationId: reservation.id,
-    customerName: reservation.customer.name,
-    customerPhone: reservation.customer.phone,
+    customerName: reservation.customer?.name || reservation.guestName || 'Guest',
+    customerPhone: reservation.customer?.phone || reservation.guestPhone || '',
     partySize: reservation.partySize,
     date: reservation.date,
     timeSlot: reservation.timeSlot,
@@ -94,7 +103,7 @@ router.post('/', zValidator('json', createReservationSchema), async (c) => {
 // ─────────────────────────────────────────────
 // GET /reservations/:branchId (Manager views reservations)
 // ─────────────────────────────────────────────
-router.get('/:branchId', rbacMiddleware(['OWNER', 'MANAGER']), async (c) => {
+router.get('/:branchId', authMiddleware(), rbacMiddleware(['OWNER', 'MANAGER', 'CASHIER', 'WAITER']), async (c) => {
   const user = c.get('user');
   const branchId = c.req.param('branchId');
   const dateFilter = c.req.query('date'); // Optional: "2026-07-01"
@@ -154,7 +163,7 @@ router.get('/:branchId', rbacMiddleware(['OWNER', 'MANAGER']), async (c) => {
 // ─────────────────────────────────────────────
 // GET /reservations/customer/my (Customer views their own reservations)
 // ─────────────────────────────────────────────
-router.get('/customer/my', async (c) => {
+router.get('/customer/my', authMiddleware(), async (c) => {
   const user = c.get('user');
 
   const reservations = await db.reservation.findMany({
@@ -180,7 +189,7 @@ router.get('/customer/my', async (c) => {
 // ─────────────────────────────────────────────
 // PATCH /reservations/:id/status (Manager updates status)
 // ─────────────────────────────────────────────
-router.patch('/:id/status', rbacMiddleware(['OWNER', 'MANAGER']), zValidator('json', updateReservationStatusSchema), async (c) => {
+router.patch('/:id/status', authMiddleware(), rbacMiddleware(['OWNER', 'MANAGER', 'CASHIER', 'WAITER']), zValidator('json', updateReservationStatusSchema), async (c) => {
   const user = c.get('user');
   const id = c.req.param('id');
   const { status } = c.req.valid('json');
@@ -220,7 +229,7 @@ router.patch('/:id/status', rbacMiddleware(['OWNER', 'MANAGER']), zValidator('js
   publish(`restaurant:${reservation.branch.restaurantId}`, 'RESERVATION_STATUS_CHANGED', {
     reservationId: updated.id,
     status: updated.status,
-    customerName: updated.customer.name,
+    customerName: updated.customer?.name || updated.guestName || 'Guest',
   });
 
   return c.json({

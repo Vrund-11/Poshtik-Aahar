@@ -1,0 +1,154 @@
+# PostiKK Aaharr — Shared Agent Context (`chitchat-context.md`)
+
+> **Coordination Rule:** Both **Gemini (via LocalBridge)** and **Antigravity (IDE Agent)** read and append updates to this file before and after modifying code so neither agent overwrites the other's work or duplicates APIs.
+
+---
+
+## 1. Locked Product & Architecture Decisions
+
+* **Goal:** Upgrade `foodmart` into a production-grade **Indian Restaurant POS & QR Operating System** matching and exceeding **AADANT28** (`https://www.aadant28.in/#restaurant`), deployable at **₹0/month infrastructure cost** (Supabase Postgres + Cloudflare R2 + In-Memory TTL Cache + Vercel/Oracle).
+* **Stack:** Keep Turborepo + npm workspaces (`apps/user-app`, `apps/partner-app`, `apps/admin`, `backend`, `packages/shared`, `packages/database`, `prisma`). Freeze `apps/mobile` until web PWAs ship.
+* **Guest Auth Flow:** **Zero-login QR menu.** Guests scan `/t/[qrCode]` and receive an anonymous `guestToken` (`X-Guest-Token` header / `localStorage['foodmood_guest_token']`). Ask for **Name + 10-digit Phone** (no password) only on first checkout or bill request.
+* **Security Mode (Default = Mode B `VERIFY_CODE`):** Restaurant supports `OPEN`, `VERIFY_CODE` (Mode B: 1-time 2-digit table verification that unlocks all rounds until bill settlement), and `PREPAID_FIRST`.
+* **Counter Walk-In POS:** Staff punch Walk-In Dine-In, Takeaway/Parcel (`T-01`), or Hybrid QR + Counter rounds via `POST /api/v1/orders/counter`.
+* **Legal Indian GST Invoicing:** Sequential `INV-XXXX` invoice numbers, `CGST` + `SGST` split, `Service Charge`, `Discount`, `Round-off`, multi-leg **Split Payments** (`CASH` + `UPI` + `CARD` via `BillPayment`), dynamic `upi://pay` QR, zero-cost public WhatsApp bill links (`/bill/[billToken]`), and Day-End **Z-Report**.
+* **Kitchen Display (KDS) & Print:** Loud repeating Web Audio chime until accepted, Hindi/English `speechSynthesis` voice readouts, 15-min red late SLA timers, `Round 2+` badges, Void KOT with reason, and 58mm/80mm Web Bluetooth ESC-POS / `@media print` thermal receipts.
+
+---
+
+## 2. Completed Work Log
+
+### [Gemini / LocalBridge — 2026-12-08 22:01 IST] Backend, Schema & Shared Contracts Complete
+All database models, Zod validators, SSE events, cache fallback, and backend REST endpoints are implemented on branch `phase-1`:
+
+1. **Database Schema (`prisma/schema.prisma` & `prisma/seed.ts`)**
+   * Added `StaffRole` values: `CASHIER`, `WAITER` (alongside `OWNER`, `MANAGER`, `CHEF`).
+   * Added `SecurityMode` (`OPEN`, `VERIFY_CODE`, `PREPAID_FIRST`) on `Restaurant`, plus `gstin`, `fssaiNumber`, `upiId`, `upiName`, `googleReviewUrl`, `instagramUrl`, `whatsappPhone`, `invoicePrefix`, `invoiceSeq`.
+   * Made `Customer.email` and `Customer.passwordHash` nullable so passwordless phone guests can be upserted by `phone`.
+   * Added `MenuItem.nameHi`, `spiceLevel`, `isChefSpecial`, `isBestseller`.
+   * Added `TableSession.guestToken`, `guestName`, `guestPhone`, `invoiceNumber`, `billToken`, `discountAmount`, `serviceCharge`, `cgstAmount`, `sgstAmount`, `roundOff`, `grandTotal`.
+   * Added `Order.source` (`QR_GUEST`, `COUNTER_POS`, `TAKEAWAY_COUNTER`, `TAKEAWAY_ONLINE`), `roundNumber`, `kotNumber`, `clientIdempotencyKey` (`@unique`), `cgstAmount`, `sgstAmount`, `cancelReason`, `cancelledBy`.
+   * Added `BillPayment` (1-to-many split payments) and `ServiceRequest` (`CALL_WAITER`, `WATER`, `BRING_BILL`, `CLEAN_TABLE`).
+   * Updated `prisma/seed.ts` cleanup order to delete `billPayment` and `serviceRequest` before `tableSession`.
+
+2. **Infrastructure & Middleware (`backend/src`)**
+   * `backend/src/config/redis.ts`: Built-in `InMemoryTTLStore` automatic fallback when Redis is offline or `USE_MEMORY_CACHE=true`.
+   * `backend/src/index.ts`: Fixed CORS to read `CUSTOMER_APP_URL`, `PARTNER_APP_URL`, `ADMIN_APP_URL` and allow `X-Guest-Token`.
+   * `backend/src/middleware/auth.ts`: Added `optionalAuthMiddleware()` for zero-login QR guests.
+   * `backend/src/modules/sse/sse.controller.ts`: Fixed infinite `while (true)` disconnect memory leak, added 25s heartbeat ping, and enabled `guestToken` authentication on `GET /sse/table/:sessionId`.
+
+3. **Shared Package (`packages/shared/src`)**
+   * `packages/shared/src/utils/api.ts`: Automatically attaches `X-Guest-Token` from `localStorage['foodmood_guest_token']`, supports `NEXT_PUBLIC_APP_ROLE` (`customer` | `partner` | `admin`) so Vercel HTTPS deployments without ports resolve tokens properly, and prevents `401` login redirects for anonymous guests.
+   * `packages/shared/src/utils/sseEvents.ts`: Added `TABLE_VERIFY_PENDING`, `TABLE_VERIFIED`, `TABLE_TRANSFERRED`, `ORDER_VOIDED`, `SERVICE_REQUEST`, `SERVICE_REQUEST_RESOLVED`, `SERVICE_REQUEST_ACK`.
+   * `packages/shared/src/validators/index.ts`: Added V2 Zod schemas (`initiateSessionSchema`, `attachGuestProfileSchema`, `serviceRequestSchema`, `transferTableSchema`, `settleSessionBillSchema`, `posOrderSchema`, `voidOrderSchema`).
+
+4. **Backend API Endpoints Ready for Frontend Integration**
+   * `POST /api/v1/sessions/initiate` — Zero-login QR scan; returns `{ session, guestToken, securityMode, tableNumber, restaurantId, restaurantName, verificationCodes }`. Emits `TABLE_VERIFY_PENDING` SSE in `VERIFY_CODE` mode.
+   * `POST /api/v1/sessions/verify` — Verifies 2-digit Mode B code once for the entire meal.
+   * `PATCH /api/v1/sessions/:id/guest` — Attaches `{ guestName, guestPhone }` and upserts passwordless `Customer`.
+   * `GET /api/v1/sessions/restaurant/:restaurantId/pending-verifications` — Lists active Mode B verification requests for Manager UI.
+   * `POST /api/v1/sessions/:id/service-request` — Guest triggers `CALL_WAITER` | `WATER` | `BRING_BILL` | `CLEAN_TABLE`.
+   * `GET /api/v1/sessions/restaurant/:restaurantId/service-requests` & `PATCH /api/v1/sessions/service-requests/:reqId/resolve` — Staff alert feed & resolution.
+   * `POST /api/v1/sessions/:id/transfer` — Moves active session to `{ targetTableId }`.
+   * `POST /api/v1/sessions/:id/confirm-payment` — Settles bill with `{ discountAmount?, payments: [{ amount, method, reference? }] }`, generates sequential `invoiceNumber`, stores `BillPayment` rows, awards loyalty points, and returns `{ invoiceNumber, billToken, grandTotal, changeToReturn, guestName, guestPhone }`.
+   * `GET /api/v1/sessions/public/bill/:billToken` — Public zero-login GST invoice endpoint for WhatsApp bill links.
+   * `GET /api/v1/sessions/restaurant/:restaurantId/z-report?date=YYYY-MM-DD` — Day-end Cash/UPI/Card & GST reconciliation report.
+   * `POST /api/v1/orders` — Guest/Customer order placement (`X-Guest-Token` or JWT), auto-increments `roundNumber`, deduplicates via `clientIdempotencyKey`.
+   * `POST /api/v1/orders/counter` — Staff Walk-In Dine-In & Parcel POS (`{ restaurantId, orderType, tableId?, customerName?, customerPhone?, items, notes?, paymentMethod?, markPaid?, clientIdempotencyKey? }`).
+   * `POST /api/v1/orders/:id/void` — Staff cancels KOT with `{ reason }` and emits `ORDER_VOIDED`.
+
+---
+
+## 3. Active Task Ownership & Next Handoff
+
+### Assigned to Antigravity (Frontend UI — `apps/user-app` & `apps/partner-app`)
+1. **`apps/user-app` (Guest QR Experience):**
+   * `app/stores/sessionStore.ts`: Persist `guestToken` in `localStorage['foodmood_guest_token']`, fix `/sessions/:id/paid` -> `/sessions/:id/customer-paid`, add `attachGuestProfile` & `requestService`.
+   * `app/t/[code]/page.tsx`: Remove forced `/login` redirect; call `initiateSession(qrCode)` directly and route to `/dine-in/[id]/menu` (if `ACTIVE`) or `/scan/confirm` (if `PENDING_VERIFICATION`).
+   * `app/dine-in/[sessionId]/cart/page.tsx`: Prompt for **Name + 10-digit Phone** (2 fields, no password) before placing first order.
+   * `app/dine-in/[sessionId]/menu/page.tsx`: Add Hindi/English toggle (`item.nameHi`), 1-tap dietary chips (`Jain`, `No Onion`, `Less Spicy`), and floating `Call Waiter` / `Water` / `Bring Bill` action bar.
+   * `app/bill/[billToken]/page.tsx`: Public GST invoice view + dynamic `upi://pay` QR + Print/PDF download.
+2. **`apps/partner-app` (Counter POS, Floor Manager, KDS & Z-Report):**
+   * `app/pos/page.tsx`: 2-column Walk-In Dine-In & Takeaway POS calling `POST /api/v1/orders/counter`, plus Dexie.js IndexedDB offline order queue (`clientIdempotencyKey`).
+   * `app/manager/page.tsx`: Replace hardcoded `mock-s1`/`mock-s2` with live `GET /sessions/restaurant/:id/pending-verifications` + `TABLE_VERIFY_PENDING` SSE, sticky `SERVICE_REQUEST` banner, Table Transfer modal, and Split Payment + WhatsApp Bill settlement modal.
+   * `app/kitchen/page.tsx`: Web Audio repeating chime until accepted, Hindi/English `speechSynthesis` voice readout, 15-min red late SLA timer, `Round 2+` badge, Void KOT button, and 58mm/80mm thermal print utility.
+   * `app/owner/z-report/page.tsx`: Day-End Z-Report screen calling `GET /api/v1/sessions/restaurant/:id/z-report`.
+
+### Assigned to Gemini / LocalBridge (DB Sync, Typecheck & E2E Testing)
+1. Locate local Prisma 5 CLI binary (avoid global Prisma 8 `npx prisma`), run `prisma generate` and `prisma db push` against Supabase Postgres in `.env`.
+2. Build `packages/shared` and typecheck `backend`, `apps/user-app`, and `apps/partner-app`.
+3. Boot `backend` (`:5000`), `user-app` (`:3000`), and `partner-app` (`:8000`) and run automated API + Playwright E2E verification.
+
+---
+
+## 4. Known Environment Notes
+* **Prisma CLI Trap:** Global `npx prisma` resolves to Prisma 8 (which removed `prisma generate`). Always invoke the workspace-installed Prisma 5.15 binary directly (e.g., `./node_modules/.bin/prisma` or `node ./node_modules/prisma/build/index.js`).
+* **Database:** `.env` is configured with Supabase PostgreSQL (`DATABASE_URL` + `DIRECT_URL`) and Cloudflare R2 credentials.
+* **Graphify Rule (`AGENTS.md`):** Run `graphify update .` after completing code edits so `graphify-out/` stays current.
+
+---
+
+## 5. Live Scratchpad (Append Latest Status Below)
+* **[2026-12-08 22:01 IST — Gemini]:** Initialized `chitchat-context.md` with full V2 backend API contracts, schema changes, and frontend task split for Antigravity. Next: locate local Prisma 5 binary, push schema to Supabase, and verify backend compilation.
+* **[2026-12-08 22:08 IST — Antigravity]:**
+  - **Backend hardening applied on top of Gemini's pass:** Added `backend/src/lib/invoice.ts`, `kotSeq` on `Restaurant` + `invoiceNumber`/`billToken` on `Order` (`prisma/schema.prisma`), `dbgenerated("gen_random_uuid()::text")` defaults for `guestToken`/`billToken` on `TableSession`, atomic `kotNumber` + takeaway bill token in `order.repository.ts`, `assertSessionAccess` + `assertStaffForRestaurant` in `table.service.ts`/`table.controller.ts`, `POST /sessions/:id/regenerate-code`, `POST /sessions/:id/merge`, `VERIFY_CODE` group/recovery join, `GET /orders/:id` `X-Guest-Token` support, `owner.controller.ts` read/table RBAC for `MANAGER`/`CASHIER`/`WAITER` + `staff/:id` for `CASHIER`/`WAITER`, and `POST /api/v1/auth/restaurant/register` self-serve trial signup.
+  - **DB & Packages:** Installed root + workspace dependencies (`qrcode`, `@types/qrcode`, `dexie`), generated Prisma 5.22 client, pushed schema cleanly to Supabase Postgres (`db push`).
+  - **Frontend (`apps/user-app` + `apps/partner-app`) COMPLETE & VERIFIED:**
+    - `user-app`: `sessionStore.ts` (`guestToken`, `/customer-paid`, `regenerateCode`, `requestService`), `useTableStream.ts` (`guestToken`), `usePlaceOrder.ts`, `t/[code]/page.tsx` (zero-login QR), `scan/confirm/page.tsx` (`regenerateCode` + `requestService`), `menu/page.tsx` (Hindi `nameHi` toggle, spice/bestseller badges, 1-tap dietary tags, Call Waiter/Water/Bring Bill bar), `cart/page.tsx` (2-field Name + 10-digit Phone guest checkout + `clientIdempotencyKey`), `bill/page.tsx` (real CGST/SGST + `upi://pay` QR via `QrCodeImg.tsx`), and `bill/[billToken]/page.tsx` (public WhatsApp GST invoice + PDF print).
+    - `partner-app`: `layout.tsx` (role navs for `OWNER`/`MANAGER`/`CASHIER`/`WAITER`/`CHEF`, `/sw.js` registration, offline sync indicator), `public/manifest.json` + `public/sw.js` (HTML + RSC + static chunk offline cache), `lib/offlineQueue.ts` (Dexie), `lib/kitchenAudio.ts` (repeating chime + Hindi/EN TTS), `lib/thermalPrinter.ts` (20-byte chunked BLE ESC/POS + 58mm/80mm `@media print`), `pos/page.tsx` (Counter Walk-In & Takeaway POS), `manager/page.tsx` (live `TABLE_VERIFY_PENDING`, `SERVICE_REQUEST` banner, transfer table, split-payment settle + `wa.me` share), `kitchen/page.tsx` (sound/voice/auto-print, 15m red SLA, Round 2+ badge, Void KOT), `owner/z-report/page.tsx` (+ CSV export), `owner/qr-cards/page.tsx` (printable table QR standees), `owner/settings/page.tsx` (real `/owner/tax`, `/owner/loyalty`, `/owner/profile`), `owner/analytics/page.tsx` & `owner/complaints/page.tsx` (removed fake fallback mocks), `owner/staff/add/page.tsx` (fixed `/owner/staff` + roles), `login/page.tsx` (`CASHIER`/`WAITER` redirect + `/register` link), `register/page.tsx` (self-serve trial onboarding).
+  - **Build/Typecheck Verification:** `backend` `tsc --noEmit` = PASS, `apps/user-app` `next build` = PASS, `apps/partner-app` `next build` = PASS.
+  - **Remaining for Gemini / Next Wave:** Seed DB if needed (`npm run db:seed`), run runtime API + Playwright E2E checks (`07-PLAYWRIGHT-E2E-VERIFICATION-SUITE.md`), and optionally build Post-Core Aadant28 growth modules in Section 5 (Offers/Happy Hours, Combos UI, Tiers & Stamp Cards, WhatsApp Win-Back, Inventory/Recipes, Attendance/Salary, Prep Forecast, SEO pages).
+* **[2026-12-08 22:40 IST — Antigravity]:**
+  - Organized **Zero-Compromise V3 Blueprint** inside `docs/` (`docs/README.md` master index + 6 subfolders: `01-architecture/`, `02-pos-offline-hardware/`, `03-payments-and-saas/`, `04-growth-and-retention/`, `05-erp-and-operations/`, `06-testing-and-deployment/`). Added complete file-by-file migration map (`01-architecture/03-CLEAN-FOLDER-MIGRATION-MAP.md`), consolidated V3 Prisma schema (`01-architecture/04-COMPLETE-V3-DATABASE-SCHEMA.md`), UI design polish (`02-pos-offline-hardware/03-DESIGN-SYSTEM-AND-UI-POLISH.md`), and security/GST/DPDP checklist (`06-testing-and-deployment/03-SECURITY-AUDIT-AND-HARDENING-CHECKLIST.md`). Both agents should reference `docs/README.md` before building Wave A–D.
+
+
+---
+
+## [Update — Antigravity Execution Wave A->D Starting]
+- **Decisions Locked (Zero Domain Cost, Fast Cash -> Full V3):**
+  1. Brand = **Foodmart** (unify all UI copy from foodmood/BISTRO OS/UMAMI OS).
+  2. Unified `apps/web` Next.js app (Vercel Free Tier `.vercel.app` single origin for `(marketing)`, `(guest)`, `(pos)`, `(admin)`) + Oracle Cloud Always Free `ap-south-1` VM (`backend` Hono + Redis via DuckDNS + Caddy auto-HTTPS for unbuffered `/sse/*`) + Supabase `ap-south-1` Postgres.
+  3. Execution order: Wave A (V3 schema baseline + Redis Pub/Sub SSE + rate limits + `apps/web`) -> Wave B (Dexie v2 offline POS, print bridge client, Razorpay `PREPAID_FIRST`, SaaS billing/landing/pricing) -> Wave C (Offers, combos/upsells, membership tiers/stamps/win-back, SEO pages) -> Wave D (Inventory/BOM + prep forecast, Staff HR attendance/salary, multi-branch menu sync, `.xlsx`/CSV export, Web Push) -> Playwright E2E & Oracle deploy guide.
+
+## [Update — Antigravity V3 Waves A–D Complete]
+- **Schema & Migration:** `prisma/schema.prisma` upgraded with all V3 SaaS Billing, Offers/Combos, CRM Tiers/Stamps, Inventory BOM/StockMovement, Staff Attendance/Advances, MenuSyncLog & PushSubscription models; `000000_v3_baseline` marked applied against Supabase Postgres.
+- **Wave A (Unified `apps/web` + Scalable Realtime/Security):**
+  - `backend/src/config/redis.ts` (`incr` + Pub/Sub factory), `backend/src/lib/sse.ts` (Redis Pub/Sub `sse:*` fan-out), `backend/src/middleware/rateLimit.ts`, 5-attempt table verification lockout.
+  - Unified `apps/web` (`(marketing)`, `(guest)`, `(pos)`, `(admin)/admin`) with same-origin `/api/v1/*` proxy + direct SSE `getSseBaseUrl()` routing + Foodmart branding. Legacy `apps/{user-app,partner-app,admin}` removed and `apps/mobile` archived to `archive/mobile`.
+- **Wave B (Offline Dexie, Print Bridge, Razorpay & SaaS):**
+  - `apps/web/app/(pos)/lib/{offlineQueue.ts,thermalPrinter.ts}`, `packages/print-bridge/`, `backend/src/lib/crypto.ts` (AES-256-GCM), `backend/src/modules/{billing,payment}/`, `/owner/billing`, `/pricing`, public Foodmart `/`.
+- **Wave C & D (Growth + ERP):**
+  - `backend/src/lib/offerEngine.ts`, `backend/src/modules/{offer,crm,inventory,hr}/`, `backend/src/modules/owner/export.service.ts` (6-sheet `.xlsx`), `backend/src/lib/push.ts` (VAPID), Multi-branch menu sync preview/apply/undo, `/owner/{offers,customers,inventory,hr}`, SEO pages + `sitemap.ts` + `robots.ts`.
+  - Oracle Cloud Always Free Mumbai + DuckDNS + Caddy + Vercel Free Tier deploy manual written at `docs/06-testing-and-deployment/04-ZERO-COST-ORACLE-VERCEL-SETUP.md`.
+* **[2026-12-09 12:18 IST — Antigravity]:**
+  - **Gemini Vision Paper-Menu Importer Complete:** Added `backend/src/modules/owner/menuImport.service.ts` (`MAX_MENU_IMAGE_BYTES = 2 MB`, magic-byte MIME detection via `validateImageMagicBytes`, `gemini-2.0-flash` JSON extraction + normalization, transactional category/item dedup upsert) and `POST /api/v1/owner/menu/import-from-image` in `backend/src/modules/owner/owner.controller.ts` (supports multipart `image`/`file` with optional `preview=true`, plus JSON `{ categories }` commit).
+  - **Owner Menu UI:** Added `apps/web/app/(pos)/owner/_components/MenuImportModal.tsx` and wired `"Import Menu Photo"` button/modal into `apps/web/app/(pos)/owner/menu/page.tsx`.
+  - **Verified:** `backend` `tsc --noEmit` = PASS, `apps/web` `tsc --noEmit` = PASS, `backend/src/tests/v3-unit.ts` = 8/8 passing, `graphify update .` refreshed (187 files, 853 nodes, 1277 edges). Handed back to Gemini to finish `apps/web` `next build`, `v3-api.ts`, and `v3-parity.spec.ts`.
+* **[2026-12-09 17:30 IST — Antigravity]:**
+  - **V4 Launch Upgrade Complete (Waves 1–4):**
+    - **Wave 1 (`prisma/schema.prisma` + Security):** Synced `DietaryType`, `FREE_ITEM`, `PlatformConfig`, `DishRewardRule`, `RewardCode`, `DishRating`, `Table.shortCode`, `Restaurant.{qrOrderingPaused,enabledModules,rolePermissions,setupCompleted}`, `Staff.{mustChangePassword,permissionsOverride}`. Fixed `resolveServerItemPricing` tamper check, IST date bounds (`dateIst.ts`), co-diner `VERIFY_CODE` isolation, `/health?db=1`, `POST /complaints` auth, `/bill` auto-request removal, `/t/[code]` stale session wipe.
+    - **Wave 2 (Admin Control + Importer + Onboarding):** Built Admin 4-Tab Restaurant Master Console (`/admin/restaurants/[id]`), AI JSON/CSV Paste + PDF + Wikimedia search + R2/local disk image upload (`menuImport.service.ts` + `MenuImportModal.tsx`), SVG named dish avatars (`dishAvatar.ts`), Owner first-login password change, 4-question Setup Quiz (`/owner/onboarding`), and `HelpTour.tsx`.
+    - **Wave 3 (QR Backup, Hybrid Floor/POS, Prepaid Takeaway, Queue/Res):** `Table.shortCode` `/scan` fallback, Co-diner `"Table Ordered So Far"` duplicate warnings, Prepaid Razorpay takeaway/online ordering + `makeOrderAccessKey`/`verifyOrderAccessKey` (`orderAccess.ts`), zero-login `/reserve/[branchId]` + manager table seat sync, and Owner daily switches / QR Panic Pause.
+    - **Wave 4 (Loyalty, Ratings, Guided RBAC, 4-Quadrant Analytics):** Zero-PIN HMAC `loyaltyToken` + single-use `FM-XXXX` `RewardCode` auto-apply/swap/remove (`loyaltyEngine.ts`, `/dine-in/[id]/bill`, `/takeaway/[id]/cart`), Counter Desk phone lookup (`GET /loyalty/staff-lookup`), `FREE_ITEM` offers + `DishRewardRule` + Stamp/Tier UI (`/owner/offers`), 1-tap `DishRating` (`rating.controller.ts`, `/bill/[billToken]`, `★ avg (N)` menu pills), 3 Role Permission Templates + 9 toggles + per-staff overrides (`/owner/staff`, `(pos)/layout.tsx`), and 4-Quadrant Dish Matrix + Channel Split + Void Reasons (`/owner/analytics`).
+  - **Full Build & Test Gate Passed:** `npm run build --workspace=packages/shared`, `backend`, `apps/web` (`next build` 58/58 routes), `v3-unit.ts` (16/16), `v3-api.ts` (`ALL_V3_API_INTEGRATION_CHECKS_PASSED`), Playwright `v3-parity.spec.ts` (2/2 passed), `graphify update .` (198 files, 924 nodes, 1455 edges). Ready for Oracle VM + Vercel deploy.
+* **[2026-12-09 17:45 IST — Antigravity]:**
+  - **PostiKK Aaharr Rebrand, Cleanup & Cross-Agent Continuity Hub:**
+    - Rebranded user-facing product copy, metadata, PWA `manifest.json`/`sw.js`, email templates, Excel/CSV exports (`postikk-aaharr-*`), Print Bridge, `PlatformConfig` defaults, tests, and `docs/` to **PostiKK Aaharr** (kept `@foodmart/*` npm scope & internal cookie/localStorage keys stable for zero breaking change).
+    - Removed unnecessary files/folders from `foodmart`: `abcd.excalidraw`, `archive/`, `test-results/`, and superseded `backend/src/tests/{test-auth.ts,test-phase2-3.ts,test-phase4-5-6.ts}`; updated `.gitignore` & `README.md`.
+    - Built unified cross-agent context hub in `docs/context-management/{00-ACTIVE-HANDOFF.md,01-PRODUCT-ARCHITECTURE.md,02-API-AND-SCHEMA-CONTRACTS.md}` + root `GEMINI.md` & `AGENTS.md` so **Gemini** and **Antigravity** resume seamlessly across sessions.
+* **[2026-12-09 18:05 IST — Antigravity]:**
+  - **Production Hardening Audit Specs Written (Docs-Only, Pre-Implementation):**
+    - Verified Claude 2026-12-09 Production Readiness Audit against V4 codebase and documented 4 domain specs: [03-AUTH-SSE-AND-CLUSTER-HARDENING.md](file:///c:/Users/vrund/OneDrive/Desktop/foodmart/docs/01-architecture/03-AUTH-SSE-AND-CLUSTER-HARDENING.md), [04-OFFLINE-RESILIENCE-AND-SYNC-HARDENING.md](file:///c:/Users/vrund/OneDrive/Desktop/foodmart/docs/02-pos-offline-hardware/04-OFFLINE-RESILIENCE-AND-SYNC-HARDENING.md), [03-PAYMENT-SECURITY-AND-WEBHOOK-HARDENING.md](file:///c:/Users/vrund/OneDrive/Desktop/foodmart/docs/03-payments-and-saas/03-PAYMENT-SECURITY-AND-WEBHOOK-HARDENING.md), and [05-PRODUCTION-HARDENING-MASTER-PLAN.md](file:///c:/Users/vrund/OneDrive/Desktop/foodmart/docs/06-testing-and-deployment/05-PRODUCTION-HARDENING-MASTER-PLAN.md).
+    - Updated `docs/README.md` and `docs/context-management/00-ACTIVE-HANDOFF.md`. Pruned 23 superseded V3/V4/legacy docs & empty folders (`04-growth-and-retention/`, `05-erp-and-operations/`, `07-launch-upgrade/`) leaving only 10 active files in `docs/`. Awaiting user confirmation before implementing Week 1–3 hardening items.
+* **[2026-12-09 20:20 IST — Gemini / LocalBridge]:**
+  - **All Production Hardening Specs Implemented & Verified (Batches 1–4 Complete):**
+    - **Auth, SSE & Cluster (`03-AUTH-SSE-AND-CLUSTER-HARDENING.md`):** Moved `staff_token`, `admin_token`, `foodmood_token` to `HttpOnly` cookies (`cookie.ts`, `auth.ts`, `auth.controller.ts`, `admin.controller.ts`), closed revoked-session refresh bypass in `/staff/refresh` & `/customer/refresh` with 10s Redis rotation grace window, added single-flight refresh mutex (`packages/shared/src/utils/api.ts`), added 60s single-use `POST /auth/sse-ticket` (`sse.controller.ts`, `useRestaurantStream.ts`), added exponential backoff SSE reconnect + 5s/10s fallback polling (`useKitchenOrders`, `useTables`, `useTakeawayOrders`, `useQueue`) + visible KDS/Manager degraded banners, and switched PM2 `ecosystem.config.cjs` to fork mode (`instances: 1`) + cluster Redis startup check.
+    - **Payments & Webhooks (`03-PAYMENT-SECURITY-AND-WEBHOOK-HARDENING.md`):** Atomic compare-and-swap in `confirmPrepaidOrder` (`payment.service.ts`) & `closeSessionTransaction` (`table.repository.ts`), per-restaurant `POST /payments/razorpay/webhook/:restaurantId` + encrypted `razorpayWebhookSecretEnc` (`schema.prisma`, `owner/payment-gateway`, `/owner/settings`), INR/paise amount check, zero platform funds-holding, strict `ALLOW_MOCK_PAYMENTS` guard (`env.ts`, `payment.service.ts`, `billing.service.ts`), real Razorpay method mapping (`CARD`/`UPI`), checkout `clientIdempotencyKey` (`payment.controller.ts`, `takeaway.controller.ts`, guest carts), and 30m abandoned prepaid order cleanup.
+    - **Offline Sync Hardening (`04-OFFLINE-RESILIENCE-AND-SYNC-HARDENING.md`):** Upgraded Dexie to v3 (`offlineQueue.ts`) with `taxCache`, `localSessions`, `failedSyncItems` dead-letter queue (never deletes failed rows silently), single-flight sync mutex, linked offline walk-in -> settlement resolution, `"Resolve Failed Syncs"` modal (`(pos)/layout.tsx`), 12h offline shift snapshot (`(pos)/stores/authStore.ts`), Manager offline floor/tax/bill fallback (`manager/page.tsx`), SW v2 precache + `_rsc` normalization (`sw.js`), and `/offline` fallback page.
+    - **Security, Dependencies, CI & Legal (`05-PRODUCTION-HARDENING-MASTER-PLAN.md`):** Replaced `xlsx@0.18.5` with `exceljs` (`export.service.ts`), gated proxy IP headers behind `TRUST_PROXY` (`rateLimit.ts`), tuned QR Wi-Fi rate limits (`ip:guestToken`), added `bodyLimit` (`1 MB` / `6 MB`), structured JSON request logs (`logger.ts`), DB/Redis readiness on `/health`, DPDP `GET /loyalty/me/export` & `DELETE /loyalty/me`, legal pages (`/privacy`, `/terms`, `/refund-policy`), `.github/workflows/ci.yml`, `scripts/backup-db.sh`, `scripts/restore-db.sh`, and updated `Caddyfile.oracle.example`.
+    - **Verified Gate:** `prisma generate` + `db push` PASS, `@foodmart/shared` build PASS, `v3-unit.ts` **19/19 PASS**, `backend` `tsc` PASS, `apps/web` `next build` (**62/62** routes) PASS, `graphify update .` PASS (`965` nodes, `1571` edges).
+* **[2026-12-09 20:30 IST — Antigravity]:**
+  - **Env Standardization & Live Full-Gate Verification:**
+    - Centralized raw `process.env` reads into [backend/src/config/env.ts](file:///c:/Users/vrund/OneDrive/Desktop/foodmart/backend/src/config/env.ts) (`DIRECT_URL`, `USE_MEMORY_CACHE`, `DISABLE_RATE_LIMIT`, `ADMIN_PASSWORD`) across `redis.ts`, `cookie.ts`, `r2.ts`, `rateLimit.ts`, `error.ts`, `logger.ts`.
+    - Added safe templates [.env.example](file:///c:/Users/vrund/OneDrive/Desktop/foodmart/.env.example) and [apps/web/.env.example](file:///c:/Users/vrund/OneDrive/Desktop/foodmart/apps/web/.env.example); created gitignored `apps/web/.env.local`; updated root `.env` `DATABASE_URL` to Supabase `:6543?pgbouncer=true&connection_limit=5` (fixing `EMAXCONNSESSION` 15-client crash) and populated missing keys (`ENCRYPTION_KEY`, `TRUST_PROXY`, `ALLOW_MOCK_PAYMENTS`, `WEB_APP_URL`, `CORS_ORIGINS`, `USE_MEMORY_CACHE`, `DISABLE_RATE_LIMIT`, `RAZORPAY_*`, `VAPID_*`).
+    - **Verified Live:** `backend` build PASS, `apps/web` `tsc` PASS, `v3-unit.ts` **19/19 PASS**, `v3-api.ts` **`ALL_V3_API_INTEGRATION_CHECKS_PASSED`**, Playwright `v3-parity.spec.ts` **2/2 PASS**, `graphify update .` PASS. Non-breaking `npm audit fix` applied (`hono`, `@hono/node-server`, `cross-spawn`, `brace-expansion`, `browserslist`, `postcss`, `nanoid`, `source-map-js`); remaining `--omit=dev` advisories require breaking major upgrades (`next` 14->16, `zod` 3->4, `exceljs`->`unzipper`).

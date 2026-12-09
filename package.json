@@ -5,19 +5,16 @@
   "packageManager": "npm@11.8.0",
   "description": "Foodmart Restaurant OS Platform",
   "workspaces": [
-    "apps/user-app",
-    "apps/partner-app",
-    "apps/admin",
-    "apps/mobile",
+    "apps/web",
     "backend",
     "packages/*",
     "prisma"
   ],
   "scripts": {
-    "dev": "npx turbo dev --filter=backend --filter=user-app",
-    "dev:partner": "npm run dev --workspace=apps/partner-app",
-    "dev:admin": "npm run dev --workspace=apps/admin",
+    "dev": "npx turbo dev --filter=backend --filter=web",
+    "dev:web": "npm run dev --workspace=apps/web",
     "build": "npx turbo build",
+    "test": "npx tsx --test backend/src/tests/v3-unit.ts",
     "lint": "npx turbo lint",
     "typecheck": "npx turbo typecheck",
     "format": "npx prettier --write \"**/*.{ts,tsx,js,jsx,json,md}\"",
@@ -27,6 +24,7 @@
   },
   "devDependencies": {
     "@next/swc-win32-x64-msvc": "^16.2.10",
+    "@playwright/test": "^1.65.2",
     "autoprefixer": "^10.5.2",
     "eslint": "^8.57.0",
     "postcss": "^8.5.16",

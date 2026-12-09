@@ -2,15 +2,21 @@ import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 
 import { db } from '@foodmart/database';
-import { placeTakeawayOrderSchema, paymentMethodSchema } from '@foodmart/shared';
-import { authMiddleware } from '../../middleware/auth';
-import { rbacMiddleware } from '../../middleware/rbac';
+import {
+  placeTakeawayOrderSchema,
+  paymentMethodSchema,
+  hasStaffPermission,
+  StaffPermissionKey,
+} from '@foodmart/shared';
+import { authMiddleware, optionalAuthMiddleware } from '../../middleware/auth';
 import { publish } from '../../lib/sse';
+import { resolveServerItemPricing } from '../../lib/pricing';
+import { computeGstTotals } from '../../lib/invoice';
+import { evaluateCheckoutRewards, completeOrderLoyaltyRewards } from '../../lib/loyaltyEngine';
+import { OrderRepository } from '../order/order.repository';
+import { makeOrderAccessKey, verifyOrderAccessKey } from '../../lib/orderAccess';
 
 const router = new Hono();
-
-// All takeaway endpoints require authentication
-router.use('*', authMiddleware());
 
 // Helper to generate takeaway token number
 function generateTokenNumber(): string {
@@ -36,20 +42,62 @@ function sanitizeOrder(order: any) {
   };
 }
 
-// Helper to verify staff for restaurant
-async function verifyStaffForRestaurant(userId: string, restaurantId: string): Promise<boolean> {
+// Helper to verify staff + permission for restaurant
+async function verifyStaffForRestaurant(
+  userId: string,
+  restaurantId: string,
+  requiredPerm?: StaffPermissionKey,
+  altPerm?: StaffPermissionKey
+): Promise<boolean> {
   const staff = await db.staff.findUnique({
     where: { id: userId },
+    include: { restaurant: { select: { rolePermissions: true } } },
   });
-  return !!staff && staff.restaurantId === restaurantId && staff.isActive;
+  if (!staff || staff.restaurantId !== restaurantId || !staff.isActive) return false;
+  if (!requiredPerm) return true;
+  const okPrimary = hasStaffPermission(
+    staff.role,
+    requiredPerm,
+    staff.restaurant?.rolePermissions,
+    staff.permissionsOverride
+  );
+  if (okPrimary) return true;
+  if (altPerm) {
+    return hasStaffPermission(
+      staff.role,
+      altPerm,
+      staff.restaurant?.rolePermissions,
+      staff.permissionsOverride
+    );
+  }
+  return false;
 }
 
 // ─────────────────────────────────────────────
 // POST /takeaway (Customer places takeaway order)
 // ─────────────────────────────────────────────
-router.post('/', zValidator('json', placeTakeawayOrderSchema), async (c) => {
-  const user = c.get('user');
-  const { restaurantId, items, notes } = c.req.valid('json');
+router.post('/', optionalAuthMiddleware(), zValidator('json', placeTakeawayOrderSchema), async (c) => {
+  const user = c.get('optionalUser') || c.get('user');
+  const { restaurantId, items, notes, guestName, guestPhone, rewardCode, redeemPoints, skipAuto, clientIdempotencyKey } = c.req.valid('json');
+
+  // Idempotent deduplication for double-tap protection
+  if (clientIdempotencyKey) {
+    const existing = await db.order.findUnique({
+      where: { clientIdempotencyKey },
+      include: {
+        items: true,
+        customer: { select: { id: true, name: true, phone: true } },
+      },
+    });
+    if (existing) {
+      const orderAccessKey = makeOrderAccessKey(existing.id);
+      return c.json({
+        success: true,
+        message: 'Takeaway order already placed.',
+        data: { ...sanitizeOrder(existing), orderAccessKey },
+      });
+    }
+  }
 
   // Verify restaurant is active
   const restaurant = await db.restaurant.findUnique({
@@ -88,12 +136,12 @@ router.post('/', zValidator('json', placeTakeawayOrderSchema), async (c) => {
 
   const menuItemsMap = new Map(dbMenuItems.map((item) => [item.id, item]));
 
-  // Calculate subtotal using actual DB prices
+  // Calculate subtotal using actual DB prices + validated modifier prices
   let subtotal = 0;
   const orderItemsData = items.map((item) => {
     const dbItem = menuItemsMap.get(item.menuItemId)!;
-    const unitPrice = Number(dbItem.price);
-    const totalPrice = unitPrice * item.quantity;
+    const { unitPrice, normalizedModifiers } = resolveServerItemPricing(dbItem, item.selectedModifiers);
+    const totalPrice = Number((unitPrice * item.quantity).toFixed(2));
     subtotal += totalPrice;
 
     return {
@@ -103,48 +151,94 @@ router.post('/', zValidator('json', placeTakeawayOrderSchema), async (c) => {
       unitPrice,
       totalPrice,
       notes: item.notes,
-      selectedModifiers: item.selectedModifiers ? JSON.stringify(item.selectedModifiers) : '[]',
+      selectedModifiers: JSON.stringify(normalizedModifiers),
     };
   });
 
-  // Retrieve Tax configuration
+  // Retrieve Tax configuration + identify customer before reward evaluation
+  const tokenNumber = generateTokenNumber();
+
+  let customerId: string | null = user?.userId || null;
+  let displayCustomerName = user?.name || user?.email || guestName || 'Guest';
+  let displayCustomerPhone = guestPhone || '';
+  if (!customerId && guestPhone) {
+    const guestCust = await OrderRepository.upsertGuestCustomer(guestName || 'Guest', guestPhone);
+    customerId = guestCust.id;
+    displayCustomerName = guestCust.name;
+    displayCustomerPhone = guestCust.phone;
+  }
+  if (!customerId) {
+    return c.json({ success: false, message: 'Please enter Name and 10-digit Phone to place takeaway order' }, 400);
+  }
+
   const taxConfig = await db.taxConfig.findUnique({
     where: { restaurantId },
   });
-  const gstPercent = taxConfig && taxConfig.isActive ? Number(taxConfig.gstPercent) : 5.0;
-  const taxAmount = Math.round((subtotal * gstPercent) / 100 * 100) / 100;
-  const totalAmount = Math.round((subtotal + taxAmount) * 100) / 100;
-
-  const tokenNumber = generateTokenNumber();
+  const evalItems = orderItemsData.map((it) => ({
+    menuItemId: it.menuItemId,
+    categoryId: menuItemsMap.get(it.menuItemId)?.categoryId || null,
+    unitPrice: it.unitPrice,
+    quantity: it.quantity,
+    totalPrice: it.totalPrice,
+  }));
+  const rewardEval = await evaluateCheckoutRewards({
+    restaurantId,
+    customerId,
+    items: evalItems,
+    subtotal,
+    manualRewardCode: rewardCode,
+    skipAuto,
+    redeemPoints,
+  });
+  const { discountAmount, cgstAmount, sgstAmount, taxAmount, grandTotal: totalAmount } = computeGstTotals(
+    subtotal,
+    taxConfig,
+    rewardEval.discountAmount
+  );
 
   // Create takeaway order
   const order = await db.order.create({
     data: {
-      customerId: user.userId,
+      customerId,
       restaurantId,
       type: 'TAKEAWAY',
-      status: 'RECEIVED', // Pending manager acceptance
+      source: 'TAKEAWAY_ONLINE',
+      status: 'RECEIVED',
+      orderedByName: displayCustomerName,
       subtotal,
+      discountAmount,
+      appliedRewardCodeId: rewardEval.appliedRewardCode?.id || null,
+      appliedRewardLabel: rewardEval.summaryLabel,
+      loyaltyPointsUsed: rewardEval.pointsUsed,
       taxAmount,
+      cgstAmount,
+      sgstAmount,
       totalAmount,
       tokenNumber,
       notes,
+      clientIdempotencyKey: clientIdempotencyKey || undefined,
       items: {
         create: orderItemsData,
       },
     },
     include: {
       items: true,
+      customer: {
+        select: { id: true, name: true, phone: true },
+      },
     },
   });
 
-  const sanitized = sanitizeOrder(order);
+  const orderAccessKey = makeOrderAccessKey(order.id);
+  const sanitized = { ...sanitizeOrder(order), orderAccessKey };
 
-  // Publish SSE events
   publish(`restaurant:${restaurantId}`, 'NEW_TAKEAWAY', {
     orderId: order.id,
     tokenNumber,
-    customerName: user.email, // We use email as identifier
+    customerName: order.customer?.name || displayCustomerName,
+    customerPhone: order.customer?.phone || displayCustomerPhone,
+    paymentStatus: order.paymentStatus,
+    prepaid: false,
     totalAmount: sanitized.totalAmount,
     items: sanitized.items,
   });
@@ -159,7 +253,7 @@ router.post('/', zValidator('json', placeTakeawayOrderSchema), async (c) => {
 // ─────────────────────────────────────────────
 // PATCH /takeaway/:id/accept (Manager accepts)
 // ─────────────────────────────────────────────
-router.patch('/:id/accept', rbacMiddleware(['OWNER', 'MANAGER']), async (c) => {
+router.patch('/:id/accept', authMiddleware(), async (c) => {
   const user = c.get('user');
   const id = c.req.param('id');
 
@@ -173,7 +267,7 @@ router.patch('/:id/accept', rbacMiddleware(['OWNER', 'MANAGER']), async (c) => {
     return c.json({ success: false, message: 'Takeaway order not found' });
   }
 
-  const isStaff = await verifyStaffForRestaurant(user.userId, order.restaurantId);
+  const isStaff = await verifyStaffForRestaurant(user.userId, order.restaurantId, 'TAKEAWAY');
   if (!isStaff) {
     c.status(403);
     return c.json({ success: false, message: 'Forbidden' });
@@ -210,7 +304,7 @@ router.patch('/:id/accept', rbacMiddleware(['OWNER', 'MANAGER']), async (c) => {
 // ─────────────────────────────────────────────
 // PATCH /takeaway/:id/reject (Manager rejects)
 // ─────────────────────────────────────────────
-router.patch('/:id/reject', rbacMiddleware(['OWNER', 'MANAGER']), async (c) => {
+router.patch('/:id/reject', authMiddleware(), async (c) => {
   const user = c.get('user');
   const id = c.req.param('id');
 
@@ -221,7 +315,7 @@ router.patch('/:id/reject', rbacMiddleware(['OWNER', 'MANAGER']), async (c) => {
     return c.json({ success: false, message: 'Takeaway order not found' });
   }
 
-  const isStaff = await verifyStaffForRestaurant(user.userId, order.restaurantId);
+  const isStaff = await verifyStaffForRestaurant(user.userId, order.restaurantId, 'TAKEAWAY');
   if (!isStaff) {
     c.status(403);
     return c.json({ success: false, message: 'Forbidden' });
@@ -254,7 +348,7 @@ router.patch('/:id/reject', rbacMiddleware(['OWNER', 'MANAGER']), async (c) => {
 // ─────────────────────────────────────────────
 // PATCH /takeaway/:id/ready (Chef/Manager marks READY)
 // ─────────────────────────────────────────────
-router.patch('/:id/ready', rbacMiddleware(['OWNER', 'MANAGER', 'CHEF']), async (c) => {
+router.patch('/:id/ready', authMiddleware(), async (c) => {
   const user = c.get('user');
   const id = c.req.param('id');
 
@@ -265,7 +359,7 @@ router.patch('/:id/ready', rbacMiddleware(['OWNER', 'MANAGER', 'CHEF']), async (
     return c.json({ success: false, message: 'Takeaway order not found' });
   }
 
-  const isStaff = await verifyStaffForRestaurant(user.userId, order.restaurantId);
+  const isStaff = await verifyStaffForRestaurant(user.userId, order.restaurantId, 'TAKEAWAY', 'KDS');
   if (!isStaff) {
     c.status(403);
     return c.json({ success: false, message: 'Forbidden' });
@@ -298,7 +392,7 @@ router.patch('/:id/ready', rbacMiddleware(['OWNER', 'MANAGER', 'CHEF']), async (
 // ─────────────────────────────────────────────
 // PATCH /takeaway/:id/paid (Manager marks paid + picked up)
 // ─────────────────────────────────────────────
-router.patch('/:id/paid', rbacMiddleware(['OWNER', 'MANAGER']), zValidator('json', paymentMethodSchema), async (c) => {
+router.patch('/:id/paid', authMiddleware(), zValidator('json', paymentMethodSchema), async (c) => {
   const user = c.get('user');
   const id = c.req.param('id');
   const { method } = c.req.valid('json');
@@ -313,7 +407,7 @@ router.patch('/:id/paid', rbacMiddleware(['OWNER', 'MANAGER']), zValidator('json
     return c.json({ success: false, message: 'Takeaway order not found' });
   }
 
-  const isStaff = await verifyStaffForRestaurant(user.userId, order.restaurantId);
+  const isStaff = await verifyStaffForRestaurant(user.userId, order.restaurantId, 'TAKEAWAY', 'SETTLE');
   if (!isStaff) {
     c.status(403);
     return c.json({ success: false, message: 'Forbidden' });
@@ -324,18 +418,20 @@ router.patch('/:id/paid', rbacMiddleware(['OWNER', 'MANAGER']), zValidator('json
     return c.json({ success: false, message: `Cannot mark paid for order with status: ${order.status}` });
   }
 
-  // Transactionally: update order, create payment record, award loyalty points
+  // Transactionally: update order & create payment record (avoid duplicate Payment if prepaid)
   const result = await db.$transaction(async (tx) => {
-    // Update order to DELIVERED
     const updatedOrder = await tx.order.update({
       where: { id },
-      data: { status: 'DELIVERED' },
+      data: {
+        status: 'DELIVERED',
+        paymentStatus: 'CONFIRMED',
+      },
       include: { items: true },
     });
 
-    // Create Payment record
-    await tx.payment.create({
-      data: {
+    await tx.payment.upsert({
+      where: { orderId: id },
+      create: {
         orderId: id,
         amount: order.totalAmount,
         method,
@@ -343,55 +439,29 @@ router.patch('/:id/paid', rbacMiddleware(['OWNER', 'MANAGER']), zValidator('json
         confirmedAt: new Date(),
         confirmedBy: user.userId,
       },
+      update: {
+        status: 'CONFIRMED',
+        confirmedAt: new Date(),
+        confirmedBy: user.userId,
+      },
     });
-
-    // Award loyalty points
-    const loyaltyConfig = await tx.loyaltyConfig.findUnique({
-      where: { restaurantId: order.restaurantId },
-    });
-
-    if (loyaltyConfig && loyaltyConfig.isActive) {
-      const pointsPerHundred = Number(loyaltyConfig.pointsPerHundred);
-      const totalAmountNum = Number(order.totalAmount);
-      const pointsEarned = (totalAmountNum / 100) * pointsPerHundred;
-
-      if (pointsEarned > 0) {
-        // Upsert loyalty account
-        let account = await tx.loyaltyAccount.findUnique({
-          where: { customerId: order.customerId },
-        });
-
-        if (!account) {
-          account = await tx.loyaltyAccount.create({
-            data: {
-              customerId: order.customerId,
-              totalPoints: 0,
-            },
-          });
-        }
-
-        await tx.loyaltyAccount.update({
-          where: { id: account.id },
-          data: {
-            totalPoints: { increment: pointsEarned },
-          },
-        });
-
-        await tx.loyaltyTransaction.create({
-          data: {
-            accountId: account.id,
-            restaurantId: order.restaurantId,
-            points: pointsEarned,
-            type: 'EARNED',
-            description: `Takeaway order ${order.tokenNumber}`,
-            orderId: order.id,
-          },
-        });
-      }
-    }
 
     return updatedOrder;
   });
+
+  const loyaltyResult = await completeOrderLoyaltyRewards({
+    restaurantId: order.restaurantId,
+    customerId: order.customerId,
+    grandTotal: Number(order.totalAmount),
+    items: order.items.map((it) => ({
+      menuItemId: it.menuItemId,
+      quantity: it.quantity,
+      name: it.name,
+    })),
+    appliedRewardCodeId: order.appliedRewardCodeId,
+    pointsUsed: Number(order.loyaltyPointsUsed || 0),
+    orderId: order.id,
+  }).catch(() => ({ loyaltyToken: null, newlyUnlockedCodes: [] }));
 
   const sanitized = sanitizeOrder(result);
 
@@ -400,23 +470,29 @@ router.patch('/:id/paid', rbacMiddleware(['OWNER', 'MANAGER']), zValidator('json
     orderId: order.id,
     status: 'DELIVERED',
     tokenNumber: order.tokenNumber,
+    loyaltyToken: loyaltyResult.loyaltyToken,
+    newlyUnlockedCodes: loyaltyResult.newlyUnlockedCodes,
   });
 
   return c.json({
     success: true,
-    message: 'Takeaway order paid and picked up. Loyalty points awarded.',
-    data: sanitized,
+    message: 'Takeaway order paid and picked up. Loyalty rewards processed.',
+    data: {
+      ...sanitized,
+      loyaltyToken: loyaltyResult.loyaltyToken,
+      newlyUnlockedCodes: loyaltyResult.newlyUnlockedCodes,
+    },
   });
 });
 
 // ─────────────────────────────────────────────
 // GET /takeaway/restaurant/:restaurantId (Manager views active takeaway orders)
 // ─────────────────────────────────────────────
-router.get('/restaurant/:restaurantId', rbacMiddleware(['OWNER', 'MANAGER', 'CHEF']), async (c) => {
+router.get('/restaurant/:restaurantId', authMiddleware(), async (c) => {
   const user = c.get('user');
   const restaurantId = c.req.param('restaurantId');
 
-  const isStaff = await verifyStaffForRestaurant(user.userId, restaurantId);
+  const isStaff = await verifyStaffForRestaurant(user.userId, restaurantId, 'TAKEAWAY', 'KDS');
   if (!isStaff) {
     c.status(403);
     return c.json({ success: false, message: 'Forbidden' });
@@ -448,8 +524,9 @@ router.get('/restaurant/:restaurantId', rbacMiddleware(['OWNER', 'MANAGER', 'CHE
 // ─────────────────────────────────────────────
 // GET /takeaway/:id (Customer or staff views takeaway order)
 // ─────────────────────────────────────────────
-router.get('/:id', async (c) => {
-  const user = c.get('user');
+router.get('/:id', optionalAuthMiddleware(), async (c) => {
+  const user = c.get('optionalUser') || c.get('user');
+  const orderKey = c.req.query('key') || c.req.header('X-Order-Key') || '';
   const id = c.req.param('id');
 
   const order = await db.order.findUnique({
@@ -459,6 +536,9 @@ router.get('/:id', async (c) => {
         include: { menuItem: true },
       },
       payment: true,
+      customer: {
+        select: { id: true, name: true, phone: true },
+      },
     },
   });
 
@@ -467,11 +547,12 @@ router.get('/:id', async (c) => {
     return c.json({ success: false, message: 'Takeaway order not found' });
   }
 
-  // Security: customer or staff
-  const isStaff = await verifyStaffForRestaurant(user.userId, order.restaurantId);
-  if (order.customerId !== user.userId && !isStaff && user.role !== 'ADMIN') {
-    c.status(403);
-    return c.json({ success: false, message: 'Forbidden' });
+  const keyValid = verifyOrderAccessKey(order.id, orderKey);
+  const isStaff = user ? await verifyStaffForRestaurant(user.userId, order.restaurantId) : false;
+  const isOwnerCustomer = Boolean(user && order.customerId && order.customerId === user.userId);
+  if (!keyValid && !isOwnerCustomer && !isStaff && user?.role !== 'ADMIN') {
+    c.status(user ? 403 : 401);
+    return c.json({ success: false, message: user ? 'Forbidden' : 'Unauthorized' });
   }
 
   const sanitized = sanitizeOrder(order);

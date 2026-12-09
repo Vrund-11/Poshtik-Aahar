@@ -1,0 +1,33 @@
+# All-in-One Oracle Always Free VM Caddyfile (Compliant Commercial Hosting)
+# Serves Next.js (127.0.0.1:3000) + Hono API & SSE (127.0.0.1:5000) on one origin
+# so HttpOnly cookies work seamlessly with zero CORS friction.
+# Replace postikkaaharr.duckdns.org with your domain or DuckDNS subdomain.
+
+postikkaaharr.duckdns.org {
+    encode gzip zstd
+
+    # Critical: disable buffering so Server-Sent Events (SSE) stream instantaneously
+    handle /sse/* {
+        reverse_proxy 127.0.0.1:5000 {
+            flush_interval -1
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+        }
+    }
+
+    # Backend REST API
+    handle /api/v1/* {
+        reverse_proxy 127.0.0.1:5000 {
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+        }
+    }
+
+    # Unified Next.js Web App (Marketing, Guest QR, POS/KDS/Owner, Super Admin)
+    handle {
+        reverse_proxy 127.0.0.1:3000 {
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-For {remote_host}
+        }
+    }
+}
