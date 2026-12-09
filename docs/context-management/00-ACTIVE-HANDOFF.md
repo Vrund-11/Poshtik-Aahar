@@ -13,11 +13,11 @@
 
 | Subsystem | Status | Key Verified Artifacts |
 |---|---|---|
-| **Database (`prisma/schema.prisma`)** | Synced (`Prisma 5.22.0`) | Supabase Postgres (`ap-south-1`): V3 + V4 + `Restaurant.razorpayWebhookSecretEnc` |
+| **Database (`prisma/schema.prisma`)** | Synced (`Prisma 5.22.0`) | Supabase Postgres (`ap-south-1`): V3 + V4 + `Restaurant.razorpayWebhookSecretEnc`; `packages/database/src/index.ts` enforces default `connection_limit=8` & `pool_timeout=20` |
 | **Shared (`packages/shared`)** | Built & Verified | Single-flight `refreshAuthSession` mutex + `HttpOnly` cookie retry in `api.ts`, `clientIdempotencyKey` on takeaway/payment schemas, `STAFF_PERMISSION_KEYS`, `buildNamedDishAvatarUri`, V4 Zod validators |
-| **Backend (`backend/`)** | Built & Verified | `HttpOnly` access/refresh cookies, DB-enforced `/staff/refresh` revocation + 10s grace window, single-use 60s `POST /auth/sse-ticket`, atomic `confirmPrepaidOrder` & `closeSessionTransaction`, per-restaurant `POST /payments/razorpay/webhook/:restaurantId` + INR/paise verification, zero platform funds-holding, `ALLOW_MOCK_PAYMENTS` guard, `exceljs` workbook export, DPDP `GET/DELETE /loyalty/me`, `TRUST_PROXY` IP extraction, `bodyLimit`, `/health` DB/Redis readiness |
+| **Backend (`backend/`)** | Built & Verified | `HttpOnly` access/refresh cookies, DB-enforced `/staff/refresh` revocation + 10s grace window, single-use 60s `POST /auth/sse-ticket`, atomic `confirmPrepaidOrder` & `closeSessionTransaction`, per-restaurant `POST /payments/razorpay/webhook/:restaurantId` + INR/paise verification, zero platform funds-holding, `ALLOW_MOCK_PAYMENTS` guard, micro-batched SQL rollup + 20s TTL cache on `GET /owner/analytics`, `exceljs` workbook export, DPDP `GET/DELETE /loyalty/me`, `TRUST_PROXY` IP extraction, `bodyLimit`, `/health` DB/Redis readiness |
 | **Unified Web (`apps/web/`)** | Built (`62/62` routes) | Ticket-based SSE reconnect + 5s/10s fallback polling + KDS/Manager degraded banners, Dexie v3 (`taxCache`, `localSessions`, `failedSyncItems` dead-letter modal + sync mutex), 12h offline shift cache, SW v2 precache + `_rsc`, `/offline`, `/privacy`, `/terms`, `/refund-policy` |
-| **Ops, CI & Graphify** | Complete | `.github/workflows/ci.yml`, `scripts/backup-db.sh`, `scripts/restore-db.sh`, `ecosystem.config.cjs` (fork mode), `Caddyfile.oracle.example`, `graphify-out/` (`965` nodes, `1571` edges) |
+| **Ops, CI & Graphify** | Complete | `.github/workflows/ci.yml`, `scripts/backup-db.sh`, `scripts/restore-db.sh`, `ecosystem.config.cjs` (fork mode), `Caddyfile.oracle.example`, `graphify-out/` (`198` files, `967` nodes, `1574` edges) |
 
 ---
 
@@ -44,17 +44,17 @@
 
 ---
 
-## 3. Last Verified Gate (2026-12-09 — Post-Hardening)
+## 3. Last Verified Gate (2026-12-09 21:55 IST — Post-Hardening + Concurrency & Offline Recovery)
 
 - `node_modules\.bin\prisma.cmd generate` & `db push` (`Prisma 5.22.0`): **PASS**
-- `npm run build --workspace=packages/shared`: **PASS**
+- `npm run build --workspace=packages/database` & `packages/shared`: **PASS**
 - `npx tsx --test backend/src/tests/v3-unit.ts`: **19/19 PASS**
 - `npm run build --workspace=backend` (`tsc`): **PASS**
-- `npx tsc --noEmit -p apps/web/tsconfig.json`: **PASS**
-- `npx tsx backend/src/tests/v3-api.ts` (live `:5000` on `:6543` pooler): **`ALL_V3_API_INTEGRATION_CHECKS_PASSED`**
-- `npx playwright test tests/e2e/v3-parity.spec.ts` (live `:3000` + `:5000`): **2/2 PASS**
-- `npm run build --workspace=apps/web` (`next build` — Gemini 20:17): **PASS** (`62/62` Next.js routes)
-- `graphify update .`: **PASS** (AST refreshed)
+- `npm run build --workspace=apps/web` (`next build`): **PASS** (`62/62` Next.js routes)
+- `npx tsx backend/src/tests/v3-api.ts` (live `:5000`, zero 500s): **`ALL_V3_API_INTEGRATION_CHECKS_PASSED`** (includes Razorpay `/verify-client` + `/webhook/:restaurantId` concurrency race, tampered webhook amount rejection, cashier double-settle race, revoked refresh rejection, and cross-tenant Z-report 403)
+- `npx playwright test tests/e2e/v3-parity.spec.ts` (live `:3000` + `:5000`): **2/2 PASS** (`7.3s`, zero backend 500s)
+- `npx playwright test tests/e2e/offline-sync.spec.ts` (live `:3000` + `:5000`): **2/2 PASS** (`9.9s` — legal/offline routes + Dexie v3 offline queueing, HTTP 400 dead-letter preservation, and `Retry Sync` recovery)
+- `graphify update .`: **PASS** (`198` files, `967` nodes, `1574` edges, `110` communities)
 
 ## 4. Next Recommended Actions
 
