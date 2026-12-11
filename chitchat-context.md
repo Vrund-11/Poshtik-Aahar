@@ -18,6 +18,9 @@
 
 ## 2. Completed Work Log
 
+### [ChatGPT / LocalBridge — 2026-12-11] Dependency security gate
+- Next 16, Zod 4, Hono adapter/validator and cookie upgrades; ExcelJS replaced with write-only workbook library. Production audit 0 critical/0 high/4 moderate. Six export sheet names verified. Shared/backend/frontend builds, 21 unit tests, API integration and four browser tests passed. CI high/critical audit gate added; Oracle and actual Razorpay sandbox pending.
+
 ### [ChatGPT / LocalBridge — 2026-12-11] V1 release candidate
 - Removed external AI runtime calls; retained manual JSON/CSV importer. Fixed feedback authorization and false-success UI. Added test opt-in and production rate-limit guard. Final verification: 21/21 unit tests, backend + frontend build, API integration (seed DB), 4/4 Playwright parity/offline, graphify PASS. Audit still has 5 high findings. Oracle, backup/restore, live payment and pilot pending. One checkout; V2 not yet implemented.
 

@@ -82,6 +82,15 @@
 - Storage decision: one local checkout and Git history; no duplicate node_modules. V2 follows verified V1, with measured refactor targets; no speculative rewrite.
 - Recheck active source when docs conflict. No autonomous overnight workers running.
 
+## 2026-12-11 — V1 dependency hardening
+
+- Upgraded Next 15.5.29 → 16.5.1 (webpack build), Zod 3 → 4.6.7, Hono Node adapter → 2.1.11, validator → 0.9.1, cookie → 0.7.2, form resolver for Zod 4. Migrated record schemas and Next-generated TS configuration. Next 16 warns React 18 is deprecated; schedule React 19 migration with regression tests.
+- Replaced ExcelJS with write-excel-file 4.1.13. All six existing sheet names and ZIP structure verified via actual seeded owner export; styles/column sizing differ from old workbook and full accounting accuracy still needs audit. No export schema or frontend download endpoint changes.
+- npm audit --omit=dev: 0 critical, 0 high, 4 moderate, 0 low; remaining write-excel-file/archiver-node/readdir-glob/minimatch chain. Added CI production high/critical audit gate. Old ExcelJS may remain extraneous locally, not in declared production tree.
+- Final shared, backend and Next builds passed; unit 21/21; API integration PASS, browser parity/offline 4/4. Seed DB used explicitly; no real payment or production database access. Local test processes stopped after checks.
+- Intermediate Next 15/Zod 4 build grew initial JS (e.g. homepage ~134 to 220 kB); Next 16 output no longer reports these figures. Benchmark browser transfer/interaction latency and optimize shared imports before claiming improvement.
+- Razorpay real sandbox credentials/KYC and Oracle card/VM provisioning pending; continue local tests. V1 still not released; V2, full UI overhaul, full load benchmark, backup/restore and pilot gates outstanding. No paid resources, duplicate checkout or remote push.
+
 ## 4. Next Recommended Actions
 
 1. Move repo out of OneDrive (e.g. `C:\dev\foodmart`) and push to private GitHub repo (`.github/workflows/ci.yml` ready).

@@ -1,18 +1,20 @@
-import ExcelJS from 'exceljs';
+import writeExcelFile from 'write-excel-file/node';
 import { db } from '@foodmart/database';
 
-function addTableSheet(
-  wb: ExcelJS.Workbook,
-  sheetName: string,
-  headers: string[],
-  rows: Array<Record<string, any>>
-) {
-  const sheet = wb.addWorksheet(sheetName);
-  sheet.columns = headers.map((h) => ({ header: h, key: h, width: Math.max(14, h.length + 4) }));
-  sheet.getRow(1).font = { bold: true };
-  for (const row of rows) {
-    sheet.addRow(row);
-  }
+type ExportCell = string | number | boolean | null;
+type ExportSheet = { sheet: string; data: ExportCell[][] };
+
+function tableSheet(sheet: string, headers: string[], rows: Array<Record<string, any>>): ExportSheet {
+  return {
+    sheet,
+    data: [headers, ...rows.map(row => headers.map(header => {
+      const value = row[header];
+      if (value == null) return null;
+      if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+      if (typeof value === 'boolean') return value;
+      return String(value);
+    }))],
+  };
 }
 
 export async function generateRestaurantExportWorkbook(
@@ -147,37 +149,12 @@ export async function generateRestaurantExportWorkbook(
     StockValue: Number((Number(mat.currentStock) * Number(mat.costPerUnit)).toFixed(2)),
   }));
 
-  const wb = new ExcelJS.Workbook();
-  wb.creator = 'PostiKK Aaharr';
-  wb.created = new Date();
-
-  addTableSheet(
-    wb,
-    'Bills',
-    ['Invoice', 'Date', 'Source', 'Subtotal', 'Discount', 'CGST', 'SGST', 'GrandTotal', 'Payments'],
-    billRows
-  );
-  addTableSheet(wb, 'Items Sold', ['Item', 'Qty', 'Revenue'], Array.from(itemAgg.values()));
-  addTableSheet(
-    wb,
-    'GST Tally Summary',
-    ['TaxSlab', 'TaxableValue', 'CGST', 'SGST', 'TotalGST'],
-    gstRows
-  );
-  addTableSheet(
-    wb,
-    'Customers',
-    ['Name', 'Phone', 'Visits', 'TotalSpend', 'Stamps', 'LastVisit'],
-    customerRows
-  );
-  addTableSheet(wb, 'Menu', ['Category', 'Item', 'Price', 'Type', 'Available'], menuRows);
-  addTableSheet(
-    wb,
-    'Stock',
-    ['Material', 'Unit', 'CurrentStock', 'MinAlertQty', 'UnitCost', 'StockValue'],
-    stockRows
-  );
-
-  const arrayBuffer = await wb.xlsx.writeBuffer();
-  return Buffer.from(arrayBuffer);
+  return writeExcelFile([
+    tableSheet('Bills', ['Invoice', 'Date', 'Source', 'Subtotal', 'Discount', 'CGST', 'SGST', 'GrandTotal', 'Payments'], billRows),
+    tableSheet('Items Sold', ['Item', 'Qty', 'Revenue'], Array.from(itemAgg.values())),
+    tableSheet('GST Tally Summary', ['TaxSlab', 'TaxableValue', 'CGST', 'SGST', 'TotalGST'], gstRows),
+    tableSheet('Customers', ['Name', 'Phone', 'Visits', 'TotalSpend', 'Stamps', 'LastVisit'], customerRows),
+    tableSheet('Menu', ['Category', 'Item', 'Price', 'Type', 'Available'], menuRows),
+    tableSheet('Stock', ['Material', 'Unit', 'CurrentStock', 'MinAlertQty', 'UnitCost', 'StockValue'], stockRows),
+  ]).toBuffer();
 }

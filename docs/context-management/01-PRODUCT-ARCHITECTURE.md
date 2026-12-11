@@ -6,7 +6,7 @@ Complete high-level map of **PostiKK Aaharr** (Zero-Cost ₹0/Month Indian Resta
 
 ## 1. Repository Layout
 
-- `apps/web/` — Single Next.js 15 App Router app with same-origin `/api/v1/*` proxy:
+- `apps/web/` — Single Next.js 16 App Router app with same-origin `/api/v1/*` proxy:
   - `(marketing)/`: Public homepage `/`, `/pricing`, `/features`, SEO pages (`/cafe-billing-software`, `/kot-software`, `/qr-menu-ordering`, `/restaurant-billing-software`), self-serve `/register`.
   - `(guest)/`: Zero-login QR `/t/[code]`, `/scan`, `/scan/confirm`, `/restaurant/[id]` table picker, `/dine-in/[sessionId]/{menu,cart,tracking,bill,success}`, `/takeaway/[restaurantId]/{menu,cart,success}`, `/takeaway/tracking/[orderId]`, `/reserve/[branchId]`, `/bill/[billToken]` public GST receipt + 1-tap dish ratings + `FM-XXXX` reward codes.
   - `(pos)/`: Staff portal (`/login`, `/manager`, `/manager/takeaway`, `/manager/queue`, `/manager/reservations`, `/manager/orders`, `/pos`, `/kitchen`, `/owner`, `/owner/onboarding`, `/owner/menu`, `/owner/offers`, `/owner/staff`, `/owner/analytics`, `/owner/z-report`, `/owner/inventory`, `/owner/hr`, `/owner/billing`, `/owner/settings`, `/owner/qr-cards`), plus Dexie IndexedDB `offlineQueue.ts` + ESC/POS `thermalPrinter.ts` + `HelpTour.tsx`.

@@ -48,7 +48,7 @@ export const updateRestaurantSchema = z.object({
   securityMode: z.enum(['OPEN', 'VERIFY_CODE', 'PREPAID_FIRST']).optional(),
   qrOrderingPaused: z.boolean().optional(),
   enabledModules: z.array(z.string()).optional(),
-  rolePermissions: z.record(z.record(z.boolean())).optional(),
+  rolePermissions: z.record(z.string(), z.record(z.string(), z.boolean())).optional(),
   setupCompleted: z.boolean().optional(),
 });
 
@@ -63,7 +63,7 @@ export const updateRestaurantProfileSchema = z.object({
   allowReservations: z.boolean().optional(),
   qrOrderingPaused: z.boolean().optional(),
   enabledModules: z.array(z.string()).optional(),
-  rolePermissions: z.record(z.record(z.boolean())).optional(),
+  rolePermissions: z.record(z.string(), z.record(z.string(), z.boolean())).optional(),
   setupCompleted: z.boolean().optional(),
   gstin: z.string().optional().or(z.literal('')),
   fssaiNumber: z.string().optional().or(z.literal('')),
@@ -120,7 +120,7 @@ export const createStaffSchema = z.object({
   email: z.string().email('Invalid email address'),
   phone: z.string().optional(),
   role: z.enum(['MANAGER', 'CASHIER', 'CHEF', 'WAITER']),
-  permissionsOverride: z.record(z.boolean()).optional(),
+  permissionsOverride: z.record(z.string(), z.boolean()).optional(),
 });
 
 export const updateStaffSchema = z.object({
@@ -129,7 +129,7 @@ export const updateStaffSchema = z.object({
   phone: z.string().optional(),
   role: z.enum(['MANAGER', 'CASHIER', 'CHEF', 'WAITER']).optional(),
   isActive: z.boolean().optional(),
-  permissionsOverride: z.record(z.boolean()).nullable().optional(),
+  permissionsOverride: z.record(z.string(), z.boolean()).nullable().optional(),
 });
 
 export const taxConfigSchema = z.object({

@@ -1013,7 +1013,7 @@ router.put('/role-permissions', async (c) => {
   const parsed = z
     .object({
       templateKey: z.enum(['SOLO_CAFE', 'WAITER_KITCHEN', 'FULL_TEAM']).optional(),
-      rolePermissions: z.record(z.record(z.boolean())).optional(),
+      rolePermissions: z.record(z.string(), z.record(z.string(), z.boolean())).optional(),
     })
     .safeParse(body);
 
