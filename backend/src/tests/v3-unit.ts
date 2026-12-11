@@ -21,6 +21,19 @@ import {
 } from '../modules/payment/payment.service';
 import { isMockPaymentsAllowed } from '../config/env';
 import crypto from 'crypto';
+import { classifyComplaint } from '../jobs/analyzeComplaint';
+import { extractMenuFromMedia } from '../modules/owner/menuImport.service';
+
+test('local complaint triage uses rating and leaves unrated feedback for review', () => {
+  assert.deepEqual(classifyComplaint(1), { sentiment: 'NEGATIVE', urgency: 'HIGH' });
+  assert.deepEqual(classifyComplaint(5), { sentiment: 'POSITIVE', urgency: 'LOW' });
+  assert.equal(classifyComplaint(null), null);
+  assert.equal(classifyComplaint(9), null);
+});
+
+test('direct AI menu extraction is disabled even for valid media', async () => {
+  await assert.rejects(extractMenuFromMedia(Buffer.from('test')), /Direct AI scanning is disabled/);
+});
 import {
   detectImageMimeType,
   detectMenuMediaMimeType,

@@ -34,10 +34,9 @@ ratingRouter.post(
       return c.json({ success: false, message: 'Verified order not found' }, 404);
     }
 
-    const authorizedByCustomer = Boolean(user?.userId && order.customerId === user.userId);
+    const authorizedByCustomer = Boolean(user?.userId && !user.role && order.customerId === user.userId);
     const authorizedByGuest = Boolean(guestToken && order.session?.guestToken === guestToken);
-    const authorizedByKey = Boolean(orderKey && verifyOrderAccessKey(order.id, orderKey));
-    const authorizedBySessionId = Boolean(sessionId && order.sessionId === sessionId);
+    const authorizedByKey = Boolean(order.type === 'TAKEAWAY' && orderKey && verifyOrderAccessKey(order.id, orderKey));
     const authorizedByBillToken = Boolean(
       billTokenHdr &&
         ((order.billToken && order.billToken === billTokenHdr) ||
@@ -48,7 +47,6 @@ ratingRouter.post(
       !authorizedByCustomer &&
       !authorizedByGuest &&
       !authorizedByKey &&
-      !authorizedBySessionId &&
       !authorizedByBillToken
     ) {
       return c.json({ success: false, message: 'Only verified diners on this order can rate dishes' }, 403);
@@ -70,8 +68,8 @@ ratingRouter.post(
         restaurantId,
         menuItemId,
         orderId,
-        sessionId: order.sessionId || sessionId || null,
-        customerId: order.customerId || user?.userId || null,
+        sessionId: order.sessionId || null,
+        customerId: order.customerId || order.session?.customerId || null,
         rating,
         tag: tag || null,
         note: note || null,
@@ -93,7 +91,7 @@ ratingRouter.post(
     });
     await redis.del(`menu:${restaurantId}`).catch(() => {});
 
-    // 1-2 star ratings auto-create dish-linked complaint & run Gemini triage
+    // 1-2 star ratings auto-create dish-linked complaint & run local rating-based triage
     if (rating <= 2) {
       const complaintText = `Dish Rating (${rating}★) for ${orderedItem.name}${tag ? ` [${tag}]` : ''}${
         note ? `: ${note}` : ''
@@ -124,9 +122,27 @@ ratingRouter.post(
   }
 );
 
-ratingRouter.get('/order/:orderId', async (c) => {
+ratingRouter.get('/order/:orderId', optionalAuthMiddleware(), async (c) => {
   const orderId = c.req.param('orderId');
-  const list = await db.dishRating.findMany({ where: { orderId } });
+  const order = await db.order.findUnique({
+    where: { id: orderId },
+    select: { id: true, type: true, customerId: true, billToken: true, session: { select: { guestToken: true, billToken: true } } },
+  });
+  if (!order) return c.json({ success: false, message: 'Order not found' }, 404);
+  const user = c.get('optionalUser');
+  const guest = c.req.header('X-Guest-Token');
+  const bill = c.req.header('X-Bill-Token');
+  const authorized = Boolean(
+    (user && !user.role && order.customerId === user.userId) ||
+    (guest && order.session?.guestToken === guest) ||
+    (bill && (order.billToken === bill || order.session?.billToken === bill)) ||
+    (order.type === 'TAKEAWAY' && verifyOrderAccessKey(orderId, c.req.header('X-Order-Key')))
+  );
+  if (!authorized) return c.json({ success: false, message: 'Verified order access required' }, 403);
+  const list = await db.dishRating.findMany({
+    where: { orderId },
+    select: { menuItemId: true, rating: true, tag: true },
+  });
   return c.json({ success: true, data: list });
 });
 

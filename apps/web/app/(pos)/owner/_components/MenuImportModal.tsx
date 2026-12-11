@@ -57,11 +57,9 @@ export function MenuImportModal({
   onImported: () => Promise<void> | void;
   adminRestaurantId?: string;
 }) {
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const uploadInputRef = useRef<{ catIdx: number; itemIdx: number } | null>(null);
   const dishPhotoInputRef = useRef<HTMLInputElement>(null);
 
-  const [activeTab, setActiveTab] = useState<'PASTE' | 'MEDIA'>('PASTE');
   const [rawPaste, setRawPaste] = useState('');
   const [importMode, setImportMode] = useState<'ADD_ONLY' | 'UPSERT'>('ADD_ONLY');
   const [filterView, setFilterView] = useState<'ALL' | 'NEEDS_PHOTO'>('ALL');
@@ -82,17 +80,18 @@ export function MenuImportModal({
   const commitUrl = adminRestaurantId
     ? `/admin/restaurants/${adminRestaurantId}/menu/import`
     : '/owner/menu/import-from-image';
-  const mediaApiUrl = adminRestaurantId
-    ? `/api/v1/admin/restaurants/${adminRestaurantId}/menu/import`
-    : '/api/v1/owner/menu/import-from-image';
   const uploadImgUrl = adminRestaurantId
     ? `/api/v1/admin/restaurants/${adminRestaurantId}/menu/items/upload-image`
     : '/api/v1/owner/menus/items/upload-image';
 
   const handleCopyPrompt = async () => {
-    await navigator.clipboard?.writeText(FREE_AI_PROMPT).catch(() => {});
-    setCopiedPrompt(true);
-    setTimeout(() => setCopiedPrompt(false), 2000);
+    try {
+      await navigator.clipboard.writeText(FREE_AI_PROMPT);
+      setCopiedPrompt(true);
+      setTimeout(() => setCopiedPrompt(false), 2000);
+    } catch {
+      setError('Clipboard is unavailable. Open this page over HTTPS or localhost to copy the prompt.');
+    }
   };
 
   const handleParsePaste = async () => {
@@ -117,31 +116,7 @@ export function MenuImportModal({
     }
   };
 
-  const handleFileUpload = async (file: File) => {
-    setError('');
-    setResultMsg('');
-    setScanning(true);
-    try {
-      const formData = new FormData();
-      formData.append('image', file);
-      formData.append('preview', 'true');
-      const token = getCookie('staff_token');
-      const res = await fetch(mediaApiUrl, {
-        method: 'POST',
-        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-        credentials: 'include',
-        body: formData,
-      });
-      const data = await res.json().catch(() => ({ success: false, message: 'Import failed' }));
-      if (!res.ok || !data.success) throw new Error(data.message || 'Scan failed');
-      setCategories(data.data?.categories || []);
-      setCandidateIndex({});
-    } catch (e: any) {
-      setError(e.message || 'Failed to scan menu');
-    } finally {
-      setScanning(false);
-    }
-  };
+
 
   const updateItem = (catIdx: number, itemIdx: number, patch: Partial<PreviewMenuItem>) => {
     setCategories((prev) =>
@@ -258,7 +233,7 @@ export function MenuImportModal({
           <div>
             <h3 className="text-base font-bold text-[#1F1B10]">Smart Menu & Free Photo Importer</h3>
             <p className="text-xs text-[#7C665B]">
-              Paste ChatGPT/Gemini JSON (₹0 free) or scan Photo/PDF. Photos auto-resolve without duplicates.
+              Import JSON or CSV, review the dishes and prices, then save your menu. No AI API required.
             </p>
           </div>
           <button onClick={onClose} className="text-[#7C665B] hover:text-[#1F1B10] text-lg font-bold px-2">
@@ -287,30 +262,7 @@ export function MenuImportModal({
           {categories.length === 0 ? (
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('PASTE')}
-                    className={`px-3 py-1.5 rounded-lg font-semibold border ${
-                      activeTab === 'PASTE'
-                        ? 'bg-[#B02F00] text-white border-[#B02F00]'
-                        : 'bg-white text-[#5B4B41] border-[#DDD2C3]'
-                    }`}
-                  >
-                    1. Paste AI JSON / CSV (Recommended)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('MEDIA')}
-                    className={`px-3 py-1.5 rounded-lg font-semibold border ${
-                      activeTab === 'MEDIA'
-                        ? 'bg-[#B02F00] text-white border-[#B02F00]'
-                        : 'bg-white text-[#5B4B41] border-[#DDD2C3]'
-                    }`}
-                  >
-                    2. Direct Photo / PDF Scan
-                  </button>
-                </div>
+                <span className="font-semibold text-[#1F1B10]">Import JSON or CSV</span>
 
                 <select
                   value={importMode}
@@ -322,7 +274,6 @@ export function MenuImportModal({
                 </select>
               </div>
 
-              {activeTab === 'PASTE' ? (
                 <div className="space-y-3 bg-white border border-[#E7DDD0] rounded-xl p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-semibold text-[#1F1B10]">
@@ -345,24 +296,7 @@ export function MenuImportModal({
                     </Button>
                   </div>
                 </div>
-              ) : (
-                <div className="p-6 bg-white border border-dashed border-[#DDD2C3] rounded-xl text-center space-y-3">
-                  <p className="text-sm font-semibold text-[#1F1B10]">Upload Menu Photo or PDF (Max 5MB)</p>
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/png,image/jpeg,image/webp,application/pdf"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) handleFileUpload(f);
-                    }}
-                  />
-                  <Button disabled={scanning} onClick={() => fileInputRef.current?.click()}>
-                    {scanning ? 'Scanning & Matching Photos...' : 'Choose Menu Photo / PDF'}
-                  </Button>
-                </div>
-              )}
+
             </div>
           ) : (
             <div className="space-y-4">

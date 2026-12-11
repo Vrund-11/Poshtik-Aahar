@@ -7,6 +7,7 @@ import { authMiddleware, optionalAuthMiddleware } from '../../middleware/auth';
 import { rbacMiddleware } from '../../middleware/rbac';
 import { rateLimit } from '../../middleware/rateLimit';
 import { analyzeComplaint } from '../../jobs/analyzeComplaint';
+import { verifyOrderAccessKey } from '../../lib/orderAccess';
 
 const router = new Hono();
 
@@ -28,29 +29,28 @@ router.post('/', rateLimit({ keyPrefix: 'complaint_post', windowSec: 60, max: 6 
     return c.json({ success: false, message: 'Restaurant not found' });
   }
 
-  let verifiedCustomerId: string | null = user?.userId || null;
+  const customerId = user && !user.role ? user.userId : null;
+  const order = orderId ? await db.order.findFirst({
+    where: { id: orderId, restaurantId },
+    select: { id: true, type: true, customerId: true, sessionId: true, items: { select: { menuItemId: true } } },
+  }) : null;
+  if (orderId && !order) return c.json({ success: false, message: 'Order not found' }, 404);
 
-  if (!verifiedCustomerId) {
-    if (!guestToken && !orderId) {
-      return c.json({ success: false, message: 'Unauthorized: Customer login or table session required' }, 401);
-    }
-    if (guestToken) {
-      const session = await db.tableSession.findUnique({
-        where: { guestToken },
-        include: { table: { include: { floor: { include: { branch: true } } } } },
-      });
-      if (!session || session.table.floor.branch.restaurantId !== restaurantId) {
-        return c.json({ success: false, message: 'Unauthorized: Invalid table guest token' }, 401);
-      }
-      verifiedCustomerId = session.customerId;
-    } else if (orderId) {
-      const order = await db.order.findFirst({ where: { id: orderId, restaurantId } });
-      if (!order) {
-        return c.json({ success: false, message: 'Unauthorized: Order not found for restaurant' }, 401);
-      }
-      verifiedCustomerId = order.customerId;
-    }
+  const session = guestToken ? await db.tableSession.findFirst({
+    where: { guestToken, table: { floor: { branch: { restaurantId } } } },
+    select: { id: true, customerId: true },
+  }) : null;
+  const customerAuthorized = Boolean(customerId && (!order || order.customerId === customerId));
+  const guestAuthorized = Boolean(session && (!order || order.sessionId === session.id));
+  const keyAuthorized = Boolean(order?.type === 'TAKEAWAY' &&
+    verifyOrderAccessKey(order.id, c.req.header('X-Order-Key')));
+  if (!customerAuthorized && !guestAuthorized && !keyAuthorized) {
+    return c.json({ success: false, message: 'Verified customer, table session or takeaway key required' }, 403);
   }
+  if (menuItemId && !order?.items.some(item => item.menuItemId === menuItemId)) {
+    return c.json({ success: false, message: 'Dish was not part of this order' }, 400);
+  }
+  const verifiedCustomerId = order?.customerId ?? (guestAuthorized ? session?.customerId : customerId) ?? null;
 
   // Save complaint immediately
   const complaint = await db.complaint.create({
@@ -66,7 +66,7 @@ router.post('/', rateLimit({ keyPrefix: 'complaint_post', windowSec: 60, max: 6 
     },
   });
 
-  // Trigger background Gemini analysis (fire-and-forget)
+  // Trigger local rating-based triage (fire-and-forget)
   // This runs asynchronously and does not block the response
   analyzeComplaint(complaint.id).catch((err) => {
     console.error(`[Complaint] Background analysis failed for ${complaint.id}:`, err);
@@ -75,7 +75,7 @@ router.post('/', rateLimit({ keyPrefix: 'complaint_post', windowSec: 60, max: 6 
   c.status(201);
   return c.json({
     success: true,
-    message: 'Complaint submitted successfully. It will be analyzed shortly.',
+    message: 'Complaint submitted successfully. Your feedback is available for review.',
     data: {
       id: complaint.id,
       restaurantId: complaint.restaurantId,

@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import { db } from '@foodmart/database';
-import { env } from '../../config/env';
 import { validateImageMagicBytes } from '../../lib/r2';
 import { isValidSafeImageUrl, NAMED_AVATAR_VALUE } from '@foodmart/shared';
 
@@ -336,112 +335,10 @@ export async function resolveBatchMenuPhotos(
 }
 
 export async function extractMenuFromMedia(
-  buffer: Buffer,
-  restaurantId?: string
+  _buffer: Buffer,
+  _restaurantId?: string
 ): Promise<ImportedCategory[]> {
-  const mimeType = detectMenuMediaMimeType(buffer);
-  if (!mimeType) {
-    throw new MenuImportError(400, 'Invalid file format. Only JPEG, PNG, WebP, or PDF are allowed.');
-  }
-  const maxBytes = mimeType === 'application/pdf' ? MAX_MENU_PDF_BYTES : MAX_MENU_IMAGE_BYTES;
-  if (buffer.length > maxBytes) {
-    throw new MenuImportError(
-      400,
-      mimeType === 'application/pdf'
-        ? 'PDF size exceeds maximum limit of 5MB'
-        : 'Image size exceeds maximum limit of 2MB'
-    );
-  }
-
-  if (!env.GEMINI_API_KEY) {
-    throw new MenuImportError(503, 'GEMINI_API_KEY is not configured. Use the free AI JSON/CSV Paste tab instead.');
-  }
-
-  const promptText = `You are a restaurant menu extractor for an Indian POS system.
-Read the attached menu and extract EVERY category, dish, price, dietary type (VEG, NON_VEG, EGG), spiceLevel (0-3), short description, and Wikimedia search queries (imageQuery + baseQuery).
-Return ONLY valid JSON (no markdown fences):
-{
-  "categories": [
-    {
-      "name": "Category Name",
-      "items": [
-        {
-          "name": "Dish Name",
-          "price": 180,
-          "dietaryType": "VEG",
-          "spiceLevel": 1,
-          "description": "Short 1-line description or empty string",
-          "imageQuery": "specific dish name for photo search",
-          "baseQuery": "broader parent dish keyword",
-          "modifiers": []
-        }
-      ]
-    }
-  ]
-}
-Rules:
-- price must be a positive number (choose Single/Regular price if multiple sizes exist, and add size options under modifiers: [{"name":"Size","required":true,"options":[{"name":"Regular","price":0},{"name":"Large","price":80}]}]).
-- Never invent dishes not in the file.`;
-
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(
-      env.GEMINI_API_KEY
-    )}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              { text: promptText },
-              {
-                inlineData: {
-                  mimeType,
-                  data: buffer.toString('base64'),
-                },
-              },
-            ],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.1,
-          responseMimeType: 'application/json',
-        },
-      }),
-    }
-  );
-
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new MenuImportError(502, `Gemini Vision API error (${res.status}): ${errText.slice(0, 120)}`);
-  }
-
-  const json: any = await res.json();
-  const text: string | undefined = json?.candidates?.[0]?.content?.parts?.[0]?.text;
-  if (!text) {
-    throw new MenuImportError(422, 'Gemini Vision did not detect any readable text in this file.');
-  }
-
-  let parsedRaw: unknown;
-  try {
-    const cleaned = text.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
-    parsedRaw = JSON.parse(cleaned);
-  } catch {
-    throw new MenuImportError(422, 'Gemini Vision returned unreadable JSON for this menu.');
-  }
-
-  let normalized: ImportedCategory[];
-  try {
-    normalized = normalizeGeminiMenuPayload(parsedRaw);
-  } catch {
-    throw new MenuImportError(422, 'No valid dishes with prices were detected in this file.');
-  }
-
-  if (restaurantId) {
-    return resolveBatchMenuPhotos(restaurantId, normalized);
-  }
-  return normalized;
+  throw new MenuImportError(410, 'Direct AI scanning is disabled. Copy the menu prompt and paste JSON or CSV instead.');
 }
 
 export async function extractMenuFromImage(buffer: Buffer): Promise<ImportedCategory[]> {

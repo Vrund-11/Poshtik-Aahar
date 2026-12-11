@@ -18,6 +18,15 @@
 
 ## 2. Completed Work Log
 
+### [ChatGPT / LocalBridge — 2026-12-11] V1 release candidate
+- Removed external AI runtime calls; retained manual JSON/CSV importer. Fixed feedback authorization and false-success UI. Added test opt-in and production rate-limit guard. Final verification: 21/21 unit tests, backend + frontend build, API integration (seed DB), 4/4 Playwright parity/offline, graphify PASS. Audit still has 5 high findings. Oracle, backup/restore, live payment and pilot pending. One checkout; V2 not yet implemented.
+
+### [ChatGPT / LocalBridge — 2026-12-11] Two-day release security gate
+- Upgraded Next to 15.5.29, fixed two admin route parameter compatibility errors; production build 62/62, unit 19/19, backend build passed. npm audit critical 1→0; 5 high findings remain. No live DB or payment changes. Separate test database needed for mutating integration suite.
+
+### [ChatGPT / LocalBridge — 2026-12-11] Launch audit
+- Added periodic expired-key cleanup to in-memory cache; unit tests 19/19, backend build and graphify update passed. Live integration, web build, restore and pilot gates remain pending. No deployment or database mutations.
+
 ### [Gemini / LocalBridge — 2026-12-08 22:01 IST] Backend, Schema & Shared Contracts Complete
 All database models, Zod validators, SSE events, cache fallback, and backend REST endpoints are implemented on branch `phase-1`:
 

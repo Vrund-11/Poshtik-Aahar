@@ -26,6 +26,8 @@ function SuccessContent() {
   const [rating, setRating] = useState(0);
   const [review, setReview] = useState('');
   const [reviewSubmitted, setReviewSubmitted] = useState(false);
+  const [reviewError, setReviewError] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
 
   const trackingUrl = orderId
     ? `/takeaway/tracking/${orderId}${keyParam ? `?key=${encodeURIComponent(keyParam)}` : ''}`
@@ -63,15 +65,23 @@ function SuccessContent() {
 
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!restaurantId || rating === 0) return;
+    if (!restaurantId || !orderId || rating === 0 || submittingReview) return;
+    setSubmittingReview(true);
+    setReviewError('');
     try {
+      const accessKey = keyParam || localStorage.getItem(`foodmart_tk_key_${orderId}`) || '';
       await api.post('/api/v1/complaints', {
         restaurantId: String(restaurantId),
+        orderId,
         rating,
         rawText: review.trim() || `Rated takeaway checkout ${rating}/5`,
-      });
-    } catch {}
-    setReviewSubmitted(true);
+      }, { headers: { 'X-Order-Key': accessKey } });
+      setReviewSubmitted(true);
+    } catch {
+      setReviewError('Feedback could not be saved. Please try again.');
+    } finally {
+      setSubmittingReview(false);
+    }
   };
 
   return (
@@ -137,6 +147,7 @@ function SuccessContent() {
             </p>
           ) : (
             <form onSubmit={handleReviewSubmit} className="space-y-3">
+              {reviewError && <p role="alert" className="text-xs text-red-700">{reviewError}</p>}
               <div className="flex justify-center gap-2">
                 {[1, 2, 3, 4, 5].map((starNum) => (
                   <button
@@ -162,8 +173,8 @@ function SuccessContent() {
                 value={review}
                 onChange={(e) => setReview(e.target.value)}
               />
-              <Button type="submit" disabled={rating === 0} className="w-full" size="lg">
-                Submit Feedback
+              <Button type="submit" disabled={rating === 0 || submittingReview || !orderId} className="w-full" size="lg">
+                {submittingReview ? 'Submitting...' : 'Submit Feedback'}
               </Button>
             </form>
           )}

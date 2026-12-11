@@ -41,7 +41,6 @@ const envSchema = z.object({
   R2_PUBLIC_URL: z.string().optional(),
   RESEND_API_KEY: z.string().optional(),
   RESEND_FROM: z.string().optional().default('noreply@foodmart.com'),
-  GEMINI_API_KEY: z.string().optional(),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
 });
 
@@ -70,6 +69,10 @@ if (env.NODE_ENV === 'production') {
   }
   if (env.ENCRYPTION_KEY === 'foodmart_dev_aes256_key_32bytes!') {
     console.error('❌ Refusing to boot in production with default dev ENCRYPTION_KEY');
+    process.exit(1);
+  }
+  if (env.DISABLE_RATE_LIMIT === 'true') {
+    console.error('Refusing to boot in production with DISABLE_RATE_LIMIT=true');
     process.exit(1);
   }
   if (env.ALLOW_MOCK_PAYMENTS === 'true') {

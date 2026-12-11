@@ -13,6 +13,9 @@ async function req(path: string, init: RequestInit = {}) {
 }
 
 async function run() {
+  if (process.env.ALLOW_SEEDED_DB_TESTS !== 'true' || process.env.NODE_ENV === 'production') {
+    throw new Error('Integration tests mutate data; explicitly set ALLOW_SEEDED_DB_TESTS=true only with a disposable seeded database.');
+  }
   console.log('Running V3 API integration checks...');
 
   // 1. Public health + pricing plans
@@ -190,7 +193,27 @@ async function run() {
     }),
   });
   assert.equal(rateRes.status, 200);
-  const orderRatingsRes = await req(`/ratings/order/${order1Id}`);
+  const forbiddenRatings = await req(`/ratings/order/${order1Id}`);
+  assert.equal(forbiddenRatings.status, 403);
+  const forgedRating = await req('/ratings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ restaurantId, menuItemId: firstItem.id, orderId: order1Id, sessionId, rating: 1 }),
+  });
+  assert.equal(forgedRating.status, 403);
+  const forgedComplaint = await req('/complaints', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ restaurantId, orderId: order1Id, rawText: 'Unverified feedback attempt', rating: 1 }),
+  });
+  assert.equal(forgedComplaint.status, 403);
+  const verifiedComplaint = await req('/complaints', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Guest-Token': guestToken },
+    body: JSON.stringify({ restaurantId, orderId: order1Id, rawText: 'Verified test feedback', rating: 5 }),
+  });
+  assert.equal(verifiedComplaint.status, 201);
+  const orderRatingsRes = await req(`/ratings/order/${order1Id}`, { headers: { 'X-Bill-Token': billToken } });
   assert.equal(orderRatingsRes.status, 200);
   assert.ok((orderRatingsRes.body as any).data.some((r: any) => r.menuItemId === firstItem.id && r.rating === 5));
 

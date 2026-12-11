@@ -32,7 +32,7 @@ export default function PublicBillPage() {
           );
           orderIds.forEach((oid) => {
             api
-              .get<any>(`/ratings/order/${oid}`)
+              .get<any>(`/ratings/order/${oid}`, { headers: { 'X-Bill-Token': String(billToken) } })
               .then((rRes) => {
                 if (rRes.success && Array.isArray(rRes.data)) {
                   setRatedItems((prev) => {

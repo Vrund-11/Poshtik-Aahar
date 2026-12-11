@@ -17,6 +17,7 @@ function SuccessContent() {
   const [review, setReview] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [reviewSubmitted, setReviewSubmitted] = useState(false);
+  const [reviewError, setReviewError] = useState('');
 
   useEffect(() => {
     if (!activeSession) {
@@ -28,6 +29,7 @@ function SuccessContent() {
     e.preventDefault();
     if (!activeSession?.restaurantId || rating === 0) return;
     setSubmitting(true);
+    setReviewError('');
     try {
       await api.post('/api/v1/complaints', {
         restaurantId: activeSession.restaurantId,
@@ -36,7 +38,7 @@ function SuccessContent() {
       });
       setReviewSubmitted(true);
     } catch {
-      setReviewSubmitted(true);
+      setReviewError('Feedback could not be saved. Please try again.');
     } finally {
       setSubmitting(false);
     }
@@ -102,6 +104,7 @@ function SuccessContent() {
             </div>
           ) : (
             <form onSubmit={handleReviewSubmit} className="space-y-3">
+              {reviewError && <p role="alert" className="text-xs text-red-700">{reviewError}</p>}
               <div className="flex justify-center gap-2">
                 {[1, 2, 3, 4, 5].map((starNum) => (
                   <button

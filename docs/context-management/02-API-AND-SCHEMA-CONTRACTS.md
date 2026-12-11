@@ -12,7 +12,7 @@ Non-obvious invariants that **Gemini** and **Antigravity** MUST preserve across 
 | QR Dine-In Guest | `X-Guest-Token` header (`localStorage['foodmood_guest_token']`) | Bound per `TableSession`; cleared automatically if scanned `qrCode`/`shortCode` mismatches stored session |
 | Public Takeaway Tracker | `?key=` / `X-Order-Key` HMAC (`makeOrderAccessKey`) stored in `localStorage['foodmart_tk_key_<id>']` | Required for unauthenticated `GET /takeaway/:id` and `/sse/takeaway/:orderId` |
 | Zero-PIN Loyalty | Signed HMAC `loyaltyToken` (`signLoyaltyToken(customerId, restaurantId)`) stored in `localStorage['foodmart_loyalty_<restId>']` | Phone alone never leaks rewards; counter desk uses authenticated `GET /loyalty/staff-lookup?phone=` |
-| Public Bill Dish Ratings | `X-Bill-Token` header (or `X-Guest-Token` / `X-Order-Key` / `sessionId`) | Verified diner gate in `rating.controller.ts`; `1–2★` ratings auto-create `Complaint` + Gemini triage |
+| Public Bill Dish Ratings | `X-Bill-Token` header (or `X-Guest-Token` / `X-Order-Key` for takeaway / authenticated owning customer) | Verified diner gate in `rating.controller.ts`; raw session IDs do not authorize; rating read requires proof and returns minimal fields; `1–2★` ratings auto-create complaint with local rating-based triage |
 
 ---
 
@@ -46,7 +46,7 @@ Non-obvious invariants that **Gemini** and **Antigravity** MUST preserve across 
 - All daily/window queries use IST UTC helpers (`getIstDayRange`, `getIstWindowStart` in `backend/src/lib/dateIst.ts`).
 - `MenuImportModal` / `menuImport.service.ts` accepts:
   - AI pasted JSON or CSV (`parseUniversalMenuInput`)
-  - Multipart photo (`2MB`) / PDF (`5MB`) via Gemini Vision (`import-from-image`)
+  - Direct photo/PDF AI extraction disabled (HTTP 410). Use external manual prompt-to-JSON or CSV paste; no runtime AI calls.
   - Wikimedia Commons dish image resolver (`imageQuery` -> `baseQuery` round-robin -> `avatar:named` SVG data URI fallback) + local WebP/JPG/PNG upload (`POST /menus/items/upload-image` & `/admin/restaurants/:id/menu/items/upload-image`).
 
 ---

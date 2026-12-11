@@ -8,8 +8,8 @@
 ## 1. Current Product & Sprint State
 
 - **Product Name:** **PostiKK Aaharr** (repository workspace folder remains `foodmart/`, npm scope `@foodmart/*`)
-- **Latest Milestone:** **Production Hardening Complete & Verified (2026-12-09)**
-- **Active Ownership Locks:** None — clean handoff ready for Oracle VM deploy and live pilot.
+- **Latest Milestone:** **V1 local release candidate — verified core suites, production gates outstanding (2026-12-11)**
+- **Active Ownership Locks:** None. Do not deploy until remaining security, production configuration, recovery and acceptance gates pass.
 
 | Subsystem | Status | Key Verified Artifacts |
 |---|---|---|
@@ -55,6 +55,32 @@
 - `npx playwright test tests/e2e/v3-parity.spec.ts` (live `:3000` + `:5000`): **2/2 PASS** (`7.3s`, zero backend 500s)
 - `npx playwright test tests/e2e/offline-sync.spec.ts` (live `:3000` + `:5000`): **2/2 PASS** (`9.9s` — legal/offline routes + Dexie v3 offline queueing, HTTP 400 dead-letter preservation, and `Retry Sync` recovery)
 - `graphify update .`: **PASS** (`198` files, `967` nodes, `1574` edges, `110` communities)
+
+## 2026-12-11 — Independent launch audit
+
+- Fixed expired in-memory cache entries accumulating in `backend/src/config/redis.ts` using an unref'ed 60-second cleanup timer.
+- Fresh verification: unit tests 19/19, backend build PASS, graphify update PASS. Full web build, live API/E2E, restore drill and restaurant pilot not reverified in this session.
+- Redis unavailable during unit test run; fallback exercised. Dedicated cleanup regression test and production Redis verification remain pending.
+- No deployment or database changes made.
+
+## 2026-12-11 — Two-day launch security gate
+
+- Fresh initial `npm audit --omit=dev`: 14 flagged packages (1 critical, 5 high, 7 moderate, 1 low). Upgraded Next.js 14.2.35 to pinned 15.5.29 and migrated two admin dynamic client pages to useParams. Post-upgrade audit: 0 critical, 5 high, 8 moderate, 1 low. Further Next/PostCSS, Zod/validator and export dependency remediation required before public release.
+- Fresh unit tests 19/19 and backend build passed; final Next 15 production build passed 62/62 routes. Stopped stale old dev server. Live integration tests mutate seeded data; require isolated test database and matching local backend before execution. No live payments or DB mutations performed.
+- Delivery target Dec 13; public marketing and operational deployment separate. Vercel Hobby non-commercial only; Oracle provisioning and Razorpay sandbox/live verification pending.
+
+## 2026-12-11 — V1 local release candidate
+
+- User confirmed the configured development database contains seeded test data only. API integration suite passed three times, including after security changes; these tests created/modified seed records. Future runs require explicit ALLOW_SEEDED_DB_TESTS=true and must not target production.
+- Removed runtime Gemini calls. Direct media extraction returns 410; JSON/CSV paste, preview and dish-photo workflows remain. Complaint triage is local and rating-based; unrated complaints remain for human review.
+- Fixed feedback access: raw order/session IDs alone no longer authorize complaint/rating actions. Ratings reads require proof and return only item ID/rating/tag. Public bill passes bill token. Takeaway submits order key; feedback forms no longer show false success on failure.
+- Production startup refuses DISABLE_RATE_LIMIT=true. Existing mock-payment production guard preserved.
+- Final gates: npm test 21/21; backend build PASS; frontend production build PASS; API integration PASS (new forged feedback tests included); Playwright parity + offline-sync suites 4/4 PASS; Graphify 969 nodes/1579 edges. Full simultaneous showcase and dedicated new feedback UI tests not run.
+- Local read-only latency sample (40 requests each, concurrency 10, 0 errors): health DB check p50 311 ms/p95 472 ms; plans p50 6 ms/p95 21 ms. Not production capacity or order latency benchmarks.
+- npm audit --omit=dev: 0 critical, 5 high, 8 moderate, 1 low flagged packages. Targeted Next PostCSS override did not actually resolve nested vulnerable version; reverted. Need controlled remediation of Next/PostCSS, Zod/validator, Excel export chain and server adapter/cookie.
+- V1 remains a candidate, NOT production-certified. Redis unavailable (memory fallback). Oracle provisioning, real gateway activation, production DB, backup/restore, full load and restaurant acceptance tests pending. No cloud deployment or paid resources.
+- Storage decision: one local checkout and Git history; no duplicate node_modules. V2 follows verified V1, with measured refactor targets; no speculative rewrite.
+- Recheck active source when docs conflict. No autonomous overnight workers running.
 
 ## 4. Next Recommended Actions
 

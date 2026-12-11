@@ -4,12 +4,10 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { api } from '@foodmart/shared';
 
-interface ComplaintDetailsProps {
-  params: { id: string };
-}
+import { useParams } from 'next/navigation';
 
-export default function ComplaintDetails({ params }: ComplaintDetailsProps) {
-  const { id } = params;
+export default function ComplaintDetails() {
+  const { id } = useParams<{ id: string }>();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');

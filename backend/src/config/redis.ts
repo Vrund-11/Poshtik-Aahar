@@ -9,6 +9,17 @@ interface CacheEntry {
 class InMemoryTTLStore {
   private store = new Map<string, CacheEntry>();
 
+  constructor() {
+    // Expired one-shot keys (rate limits, SSE tickets) may never be read again.
+    const cleanup = setInterval(() => {
+      const now = Date.now();
+      for (const [key, entry] of this.store) {
+        if (entry.expiresAt !== null && entry.expiresAt <= now) this.store.delete(key);
+      }
+    }, 60_000);
+    cleanup.unref();
+  }
+
   get(key: string): string | null {
     const entry = this.store.get(key);
     if (!entry) return null;

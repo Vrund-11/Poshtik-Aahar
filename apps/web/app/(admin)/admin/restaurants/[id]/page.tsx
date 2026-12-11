@@ -7,8 +7,10 @@ import { Badge, Button, PageHeader, StatCard, formatInr } from '@/components/ui'
 import { DietaryDot, DishPhoto, compressImageForUpload } from '@/components/DishPhoto';
 import { MenuImportModal } from '../../../../(pos)/owner/_components/MenuImportModal';
 
-export default function AdminRestaurantMasterConsole({ params }: { params: { id: string } }) {
-  const { id } = params;
+import { useParams } from 'next/navigation';
+
+export default function AdminRestaurantMasterConsole() {
+  const { id } = useParams<{ id: string }>();
   const [tab, setTab] = useState<'OVERVIEW' | 'MENU' | 'CONFIG' | 'STAFF'>('OVERVIEW');
   const [data, setData] = useState<any>(null);
   const [menuData, setMenuData] = useState<{ categories: any[]; branches: any[]; invoices: any[] }>({
@@ -301,7 +303,7 @@ export default function AdminRestaurantMasterConsole({ params }: { params: { id:
             }}
           />
           <div className="flex justify-between items-center">
-            <p className="text-xs text-[#7C665B]">Set up initial catalog from ChatGPT/Gemini paste or Menu Photo/PDF right here.</p>
+            <p className="text-xs text-[#7C665B]">Import the initial menu from JSON or CSV, then review dishes and prices before saving.</p>
             <Button size="sm" onClick={() => setImportOpen(true)}>
               + Paste AI JSON / Import Menu
             </Button>
