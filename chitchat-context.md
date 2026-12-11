@@ -18,6 +18,9 @@
 
 ## 2. Completed Work Log
 
+### [ChatGPT / LocalBridge — 2026-12-12] Reporting correctness
+- Corrected IST date and fiscal-year handling, settled-only revenue filters, takeaway confirmation timestamp preservation, export validation and report fields. 22 unit tests, API integration, both builds and 4 browser tests passed. Full reconciliation and concurrent pickup fixtures still pending.
+
 ### [ChatGPT / LocalBridge — 2026-12-11] Dependency security gate
 - Next 16, Zod 4, Hono adapter/validator and cookie upgrades; ExcelJS replaced with write-only workbook library. Production audit 0 critical/0 high/4 moderate. Six export sheet names verified. Shared/backend/frontend builds, 21 unit tests, API integration and four browser tests passed. CI high/critical audit gate added; Oracle and actual Razorpay sandbox pending.
 

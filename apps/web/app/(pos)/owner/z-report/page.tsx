@@ -6,7 +6,7 @@ import { useAuthStore } from '../../stores/authStore';
 
 export default function ZReportPage() {
   const user = useAuthStore((s) => s.user);
-  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(() => new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10));
   const [report, setReport] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');

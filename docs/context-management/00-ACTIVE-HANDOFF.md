@@ -91,6 +91,13 @@
 - Intermediate Next 15/Zod 4 build grew initial JS (e.g. homepage ~134 to 220 kB); Next 16 output no longer reports these figures. Benchmark browser transfer/interaction latency and optimize shared imports before claiming improvement.
 - Razorpay real sandbox credentials/KYC and Oracle card/VM provisioning pending; continue local tests. V1 still not released; V2, full UI overhaul, full load benchmark, backup/restore and pilot gates outstanding. No paid resources, duplicate checkout or remote push.
 
+## 2026-12-12 — V1 reporting and settlement correctness
+
+- Day-end report and XLSX export now use IST calendar boundaries and confirmed settlements; takeaway revenue is grouped by payment confirmation time, not creation time. Unpaid takeaway and unconfirmed closed table sessions excluded. Existing confirmed takeaway timestamp preserved on pickup. Takeaway discounts now included in Z-report totals; bill exports include recorded dine-in service charge, and GST label no longer asserts a fixed tax rate. Legacy records without confirmed payment evidence are excluded and require reconciliation if present.
+- Date helper rejects malformed/nonexistent dates, export rejects reversed intervals, and fiscal-year prefix uses IST rather than server timezone. Default export covers 30 IST calendar days; a to-only request selects that day. Order activity counts remain based on creation date; they are not settlement counts.
+- Verified: 22/22 unit tests including IST fiscal boundary, backend and frontend production builds, seeded API suite including invalid export date and correct Z-report date, Playwright parity/offline 4/4. Dedicated financial reconciliation fixtures, concurrent takeaway pickup and full accounting/production validation still outstanding; no live payments, deployment or real data access.
+- V1 remains release candidate. Continue transaction concurrency, performance, frontend UX, and deployment gates; V2 not started.
+
 ## 4. Next Recommended Actions
 
 1. Move repo out of OneDrive (e.g. `C:\dev\foodmart`) and push to private GitHub repo (`.github/workflows/ci.yml` ready).

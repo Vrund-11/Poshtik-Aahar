@@ -636,6 +636,7 @@ export class TableRepository {
       db.tableSession.findMany({
         where: {
           status: 'CLOSED',
+          payment: { is: { status: 'CONFIRMED' } },
           closedAt: { gte: startDate, lte: endDate },
           table: { floor: { branch: { restaurantId } } },
         },
@@ -648,7 +649,7 @@ export class TableRepository {
           restaurantId,
           type: 'TAKEAWAY',
           status: { not: 'CANCELLED' },
-          createdAt: { gte: startDate, lte: endDate },
+          payment: { is: { status: 'CONFIRMED', confirmedAt: { gte: startDate, lte: endDate } } },
         },
         include: { payment: true },
       }),
@@ -688,6 +689,7 @@ export class TableRepository {
     for (const o of takeawayOrders) {
       const amt = Number(o.totalAmount);
       takeawayRevenue += amt;
+      discountTotal += Number(o.discountAmount);
       cgstTotal += Number(o.cgstAmount);
       sgstTotal += Number(o.sgstAmount);
 
@@ -702,7 +704,7 @@ export class TableRepository {
     const voidedOrdersCount = allOrders.filter((o) => o.status === 'CANCELLED').length;
 
     return {
-      date: startDate.toISOString().slice(0, 10),
+      date: new Date(startDate.getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10),
       totalRevenue: Number((dineInRevenue + takeawayRevenue).toFixed(2)),
       dineInRevenue: Number(dineInRevenue.toFixed(2)),
       takeawayRevenue: Number(takeawayRevenue.toFixed(2)),

@@ -66,6 +66,13 @@ async function run() {
   // ZIP / XLSX starts with PK (0x50 0x4B)
   assert.equal(bytes[0], 0x50);
   assert.equal(bytes[1], 0x4b);
+  const badExport = await req('/owner/export?from=2026-02-30', { headers: ownerHeaders });
+  assert.equal(badExport.status, 400);
+  const reversedExport = await req('/owner/export?from=2026-12-12&to=2026-12-11', { headers: ownerHeaders });
+  assert.equal(reversedExport.status, 400);
+  const datedReport = await req(`/sessions/restaurant/${restaurantId}/z-report?date=2026-12-11`, { headers: ownerHeaders });
+  assert.equal(datedReport.status, 200);
+  assert.equal((datedReport.body as any).data.date, '2026-12-11');
 
   // 4. Guest Zero-Login Initiate -> Order -> IDOR Security checks
   const qrTable = await db.table.findFirst({

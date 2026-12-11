@@ -13,11 +13,16 @@ export function getIstDayRange(dateStr?: string): {
   let month: number;
   let day: number;
 
-  if (dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+  if (dateStr !== undefined) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) throw new RangeError('Date must be YYYY-MM-DD');
     const [y, m, d] = dateStr.split('-').map(Number);
     year = y;
     month = m - 1;
     day = d;
+    const calendar = new Date(Date.UTC(year, month, day));
+    if (calendar.getUTCFullYear() !== year || calendar.getUTCMonth() !== month || calendar.getUTCDate() !== day) {
+      throw new RangeError('Invalid calendar date');
+    }
   } else {
     const istNow = new Date(Date.now() + IST_OFFSET_MS);
     year = istNow.getUTCFullYear();

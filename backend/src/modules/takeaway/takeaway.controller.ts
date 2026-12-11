@@ -429,6 +429,7 @@ router.patch('/:id/paid', authMiddleware(), zValidator('json', paymentMethodSche
       include: { items: true },
     });
 
+    const previousPayment = await tx.payment.findUnique({ where: { orderId: id } });
     await tx.payment.upsert({
       where: { orderId: id },
       create: {
@@ -439,11 +440,9 @@ router.patch('/:id/paid', authMiddleware(), zValidator('json', paymentMethodSche
         confirmedAt: new Date(),
         confirmedBy: user.userId,
       },
-      update: {
-        status: 'CONFIRMED',
-        confirmedAt: new Date(),
-        confirmedBy: user.userId,
-      },
+      update: previousPayment?.status === 'CONFIRMED' && previousPayment.confirmedAt
+        ? {}
+        : { method, status: 'CONFIRMED', confirmedAt: new Date(), confirmedBy: user.userId },
     });
 
     return updatedOrder;

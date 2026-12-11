@@ -1837,7 +1837,13 @@ router.get('/export', async (c) => {
   const restaurantId = c.get('restaurantId' as any);
   const from = c.req.query('from');
   const to = c.req.query('to');
-  const buf = await generateRestaurantExportWorkbook(restaurantId, from, to);
+  let buf: Buffer;
+  try {
+    buf = await generateRestaurantExportWorkbook(restaurantId, from, to);
+  } catch (error) {
+    if (error instanceof RangeError) return c.json({ success: false, message: error.message }, 400);
+    throw error;
+  }
 
   c.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
   c.header('Content-Disposition', 'attachment; filename="postikk-aaharr-data.xlsx"');

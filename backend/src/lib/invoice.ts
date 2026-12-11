@@ -9,8 +9,9 @@ export interface TaxConfigLike {
  * Returns Indian Financial Year tag (Apr–Mar), e.g. "2627" for FY 2026-27.
  */
 export function getIndianFiscalYearTag(date = new Date()): string {
-  const month = date.getMonth(); // 0 = Jan, 3 = Apr
-  const year = date.getFullYear();
+  const istDate = new Date(date.getTime() + 5.5 * 60 * 60 * 1000);
+  const month = istDate.getUTCMonth(); // 0 = Jan, 3 = Apr
+  const year = istDate.getUTCFullYear();
   const startYear = month >= 3 ? year : year - 1;
   const endYear = startYear + 1;
   return `${String(startYear).slice(-2)}${String(endYear).slice(-2)}`;

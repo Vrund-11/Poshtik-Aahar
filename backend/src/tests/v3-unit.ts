@@ -41,6 +41,14 @@ import {
   parseUniversalMenuInput,
 } from '../modules/owner/menuImport.service';
 
+test('IST report dates reject invalid dates and fiscal year rolls over at Indian midnight', () => {
+  assert.throws(() => getIstDayRange('2026-02-30'), RangeError);
+  assert.throws(() => getIstDayRange('bad-date'), RangeError);
+  assert.equal(getIstDayRange('2026-04-01').startDate.toISOString(), '2026-03-31T18:30:00.000Z');
+  assert.equal(getIndianFiscalYearTag(new Date('2026-03-31T18:29:59Z')), '2526');
+  assert.equal(getIndianFiscalYearTag(new Date('2026-03-31T18:30:00Z')), '2627');
+});
+
 test('formatInvoiceNumber formats fiscal year prefix cleanly', () => {
   const fy = getIndianFiscalYearTag(new Date('2026-05-10T10:00:00.000Z'));
   const inv = formatInvoiceNumber('INV', 42, new Date('2026-05-10T10:00:00.000Z'));
