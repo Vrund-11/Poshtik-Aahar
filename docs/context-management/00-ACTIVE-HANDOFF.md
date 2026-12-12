@@ -105,6 +105,11 @@
 - Added focus-visible baseline and V2 execution contract `04-V2-EXECUTION-PLAN.md`. Verified shared/backend/frontend builds, 24/24 unit tests, seeded API suite, 5/5 Playwright tests (including mobile preset preview and confirmation). Browser test does not save configuration. Existing API test suite mutates only the previously authorized seeded environment. Full UI redesign, automatic bulk provisioning, production acceptance, capacity testing, V1-to-V2 migration validation still pending.
 - V1 remains a candidate, not released. Keep both release gates distinct. No paid resources or GitHub push. Next slice: React migration and more measured module/UX work.
 
+## 2026-12-12 — V2 React runtime migration
+
+- V2-only upgrade: React and React DOM pinned to 19.3.1, matching React 19 types. Intermediate duplicate runtime detected via npm ls; deduped, aligned exact versions and rechecked a single React/React DOM runtime throughout the web dependency tree. No Next.js framework change. Final Next build succeeds without React 18 deprecation warning.
+- Verified 24/24 unit tests, backend and frontend builds, 5/5 browser tests and seeded API regression suite after the final runtime alignment. Production dependency audit remains 0 critical/0 high/4 moderate. No new schema migration or hosting changes. V1 branch stays at bdde272. Full UX redesign, bulk onboarding, latency benchmarks and migration/pilot verification are not complete.
+
 ## 4. Next Recommended Actions
 
 1. Move repo out of OneDrive (e.g. `C:\dev\foodmart`) and push to private GitHub repo (`.github/workflows/ci.yml` ready).

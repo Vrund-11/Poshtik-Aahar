@@ -18,6 +18,9 @@
 
 ## 2. Completed Work Log
 
+### [ChatGPT / LocalBridge — 2026-12-12] V2 React 19
+- Aligned React/React DOM at 19.3.1 and eliminated duplicate runtime versions; builds, 24 unit tests, 5 browser tests, seeded API suite and high-severity audit gate passed. V1 unchanged.
+
 ### [ChatGPT / LocalBridge — 2026-12-12] V2 onboarding foundation
 - Started refactor/v2 from bdde272; V1 unchanged. Shared presets, setup-check service/API, responsive readiness screen and safer onboarding. 24 unit tests, API suite, 5 browser tests and builds passed; configuration not production acceptance. No schema or infrastructure changes.
 
