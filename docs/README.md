@@ -4,7 +4,9 @@ Active documentation for **PostiKK Aaharr** (Indian Restaurant POS, QR Ordering,
 
 ---
 
-## Active Docs (9 Specs + Index)
+## Active Docs (10 Specs + Index)
+
+V2 branch: [04-V2-EXECUTION-PLAN.md](context-management/04-V2-EXECUTION-PLAN.md) — architecture, onboarding, UI, performance and migration gates.
 
 ### `context-management/` (Cross-Agent Continuity Hub)
 1. [00-ACTIVE-HANDOFF.md](file:///c:/Users/vrund/OneDrive/Desktop/foodmart/docs/context-management/00-ACTIVE-HANDOFF.md) — Live Gemini <-> Antigravity handoff state, locks, verified gate & next actions

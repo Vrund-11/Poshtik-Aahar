@@ -131,6 +131,7 @@ export default function OwnerDashboard() {
         subtitle="Real-time outlet revenue, live floor occupancy, dish performance, and guest feedback."
         actions={
           <>
+            <Button href="/owner/readiness">Setup checklist</Button>
             <Button href="/kitchen" variant="outline">
               Open Kitchen KDS
             </Button>

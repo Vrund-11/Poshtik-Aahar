@@ -18,6 +18,9 @@
 
 ## 2. Completed Work Log
 
+### [ChatGPT / LocalBridge — 2026-12-12] V2 onboarding foundation
+- Started refactor/v2 from bdde272; V1 unchanged. Shared presets, setup-check service/API, responsive readiness screen and safer onboarding. 24 unit tests, API suite, 5 browser tests and builds passed; configuration not production acceptance. No schema or infrastructure changes.
+
 ### [ChatGPT / LocalBridge — 2026-12-12] Reporting correctness
 - Corrected IST date and fiscal-year handling, settled-only revenue filters, takeaway confirmation timestamp preservation, export validation and report fields. 22 unit tests, API integration, both builds and 4 browser tests passed. Full reconciliation and concurrent pickup fixtures still pending.
 

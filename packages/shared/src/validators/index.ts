@@ -307,4 +307,4 @@ export const onboardingSetupSchema = z.object({
   allowReservations: z.boolean(),
   upiId: z.string().optional().or(z.literal('')),
   gstPercent: z.coerce.number().min(0).max(28),
-});
+}).refine(data => data.allowDineIn || data.allowTakeaway, { message: 'Enable at least one ordering service', path: ['allowDineIn'] }).refine(data => !data.allowReservations || data.allowDineIn, { message: 'Reservations require dine-in service', path: ['allowReservations'] });

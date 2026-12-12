@@ -8,7 +8,7 @@
 ## 1. Current Product & Sprint State
 
 - **Product Name:** **PostiKK Aaharr** (repository workspace folder remains `foodmart/`, npm scope `@foodmart/*`)
-- **Latest Milestone:** **V1 local release candidate — verified core suites, production gates outstanding (2026-12-11)**
+- **Latest Milestone:** **V2 foundation / guided onboarding — isolated development branch (2026-12-12)**
 - **Active Ownership Locks:** None. Do not deploy until remaining security, production configuration, recovery and acceptance gates pass.
 
 | Subsystem | Status | Key Verified Artifacts |
@@ -97,6 +97,13 @@
 - Date helper rejects malformed/nonexistent dates, export rejects reversed intervals, and fiscal-year prefix uses IST rather than server timezone. Default export covers 30 IST calendar days; a to-only request selects that day. Order activity counts remain based on creation date; they are not settlement counts.
 - Verified: 22/22 unit tests including IST fiscal boundary, backend and frontend production builds, seeded API suite including invalid export date and correct Z-report date, Playwright parity/offline 4/4. Dedicated financial reconciliation fixtures, concurrent takeaway pickup and full accounting/production validation still outstanding; no live payments, deployment or real data access.
 - V1 remains release candidate. Continue transaction concurrency, performance, frontend UX, and deployment gates; V2 not started.
+
+## 2026-12-12 — V2 foundation and guided onboarding
+
+- Created `refactor/v2` from V1 checkpoint `bdde272` using one checkout; `release/v1-candidate` unchanged. No schema changes or deployment.
+- Added shared deterministic business presets and setup-check rules, owner-only tenant-scoped GET `/owner/onboarding/readiness`, responsive setup checklist, revised onboarding with explicit tax/settings confirmation and preset switching. Dashboard links to checklist. Onboarding response now returns only ID and setup flag, not full restaurant secrets. Invalid no-service / reservations-without-dine-in combinations rejected. No automatic payment activation; payment configuration is not proof of gateway verification.
+- Added focus-visible baseline and V2 execution contract `04-V2-EXECUTION-PLAN.md`. Verified shared/backend/frontend builds, 24/24 unit tests, seeded API suite, 5/5 Playwright tests (including mobile preset preview and confirmation). Browser test does not save configuration. Existing API test suite mutates only the previously authorized seeded environment. Full UI redesign, automatic bulk provisioning, production acceptance, capacity testing, V1-to-V2 migration validation still pending.
+- V1 remains a candidate, not released. Keep both release gates distinct. No paid resources or GitHub push. Next slice: React migration and more measured module/UX work.
 
 ## 4. Next Recommended Actions
 

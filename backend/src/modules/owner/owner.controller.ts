@@ -34,6 +34,7 @@ import { uploadToR2, deleteFromR2, validateImageMagicBytes } from '../../lib/r2'
 import { BillingService } from '../billing/billing.service';
 import { encryptSecret } from '../../lib/crypto';
 import { generateRestaurantExportWorkbook } from './export.service';
+import { getOnboardingReadiness } from './onboarding.service';
 import { getPublicVapidKey } from '../../lib/push';
 import {
   commitImportedMenu,
@@ -1170,6 +1171,13 @@ router.get('/profile', async (c) => {
   return c.json({ success: true, data: { restaurant, taxConfig } });
 });
 
+router.get('/onboarding/readiness', async (c) => {
+  const restaurantId = c.get('restaurantId' as any);
+  const data = await getOnboardingReadiness(restaurantId);
+  if (!data) return c.json({ success: false, message: 'Restaurant not found' }, 404);
+  return c.json({ success: true, data });
+});
+
 router.post('/onboarding', zValidator('json', onboardingSetupSchema), async (c) => {
   const restaurantId = c.get('restaurantId' as any);
   const body = c.req.valid('json');
@@ -1212,7 +1220,7 @@ router.post('/onboarding', zValidator('json', onboardingSetupSchema), async (c) 
     }),
   ]);
 
-  return c.json({ success: true, message: 'Setup completed!', data: restaurant });
+  return c.json({ success: true, message: 'Business defaults saved', data: { id: restaurant.id, setupCompleted: restaurant.setupCompleted } });
 });
 
 // PATCH /owner/profile (Update details)

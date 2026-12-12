@@ -1,4 +1,27 @@
 import { test } from 'node:test';
+import { buildSetupChecks, OUTLET_PRESETS, onboardingSetupSchema } from '@foodmart/shared';
+
+test('V2 presets are consistent and never enable prepaid by default', () => {
+  for (const [placeType, preset] of Object.entries(OUTLET_PRESETS)) {
+    assert.equal(onboardingSetupSchema.safeParse({ ...preset, placeType, gstPercent: 0 }).success, true);
+    assert.equal(preset.securityMode, 'VERIFY_CODE');
+  }
+  const cloud = OUTLET_PRESETS.TAKEAWAY_CLOUD;
+  assert.equal(cloud.allowDineIn, false);
+  assert.equal(cloud.allowReservations, false);
+  assert.equal(onboardingSetupSchema.safeParse({ ...cloud, placeType: 'TAKEAWAY_CLOUD', allowReservations: true, gstPercent: 0 }).success, false);
+  assert.equal(onboardingSetupSchema.safeParse({ ...cloud, placeType: 'TAKEAWAY_CLOUD', allowTakeaway: false, gstPercent: 0 }).success, false);
+});
+
+test('V2 setup checklist distinguishes optional gateway from required prepaid configuration', () => {
+  const facts = { defaultsSaved: true, activeBranches: 1, availableMenuItems: 10, activeTables: 0, activeStaff: 1, taxConfigured: true, allowDineIn: false, allowTakeaway: true, allowReservations: false, qrOrderingPaused: false, prepaidRequired: false, gatewayConfigured: false };
+  const checks = buildSetupChecks(facts);
+  assert.equal(checks.find(c => c.id === 'tables')?.state, 'optional');
+  assert.equal(checks.find(c => c.id === 'gateway')?.state, 'optional');
+  assert.equal(checks.every(c => c.state !== 'required'), true);
+  assert.equal(buildSetupChecks({ ...facts, prepaidRequired: true }).find(c => c.id === 'gateway')?.state, 'required');
+  assert.equal(buildSetupChecks({ ...facts, availableMenuItems: 0 }).find(c => c.id === 'menu')?.state, 'required');
+});
 import assert from 'node:assert/strict';
 import {
   hasStaffPermission,

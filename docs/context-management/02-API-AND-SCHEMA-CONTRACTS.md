@@ -51,7 +51,12 @@ Non-obvious invariants that **Gemini** and **Antigravity** MUST preserve across 
 
 ---
 
-## 5. Build & Tooling Gotchas
+## 5. V2 onboarding contracts (`refactor/v2`)
+
+- `GET /api/v1/owner/onboarding/readiness` derives tenant from authenticated active owner; returns configuration checks, remainingRequired and configured. It never returns gateway credentials. Configured means records exist, not payment or hardware acceptance.
+- Shared `OUTLET_PRESETS` recommends service settings without choosing taxes or activating online payments. `POST /owner/onboarding` rejects incompatible service flags and returns only restaurant ID and setupCompleted. Existing settings can be replaced only through intentional submission; API permissions remain server-enforced.
+
+## 6. Build & Tooling Gotchas
 
 - Always rebuild shared (`npm run build --workspace=packages/shared`) before backend/web builds if `packages/shared/src/*` changed.
 - Next.js `next build`: avoid bare `useSearchParams()` outside `<Suspense>` in client pages.

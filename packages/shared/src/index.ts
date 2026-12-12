@@ -7,3 +7,4 @@ export type { TableEvent, RestaurantEvent, TakeawayEvent } from './utils/sseEven
 export { getCookie, setCookie, removeCookie } from './utils/cookies';
 export * from './utils/permissions';
 export * from './utils/dishAvatar';
+export * from './utils/onboarding';

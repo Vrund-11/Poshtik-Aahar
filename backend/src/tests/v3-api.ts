@@ -44,6 +44,15 @@ async function run() {
     'Content-Type': 'application/json',
   };
 
+  const readiness = await req('/owner/onboarding/readiness', { headers: ownerHeaders });
+  assert.equal(readiness.status, 200);
+  const checklist = (readiness.body as any).data;
+  assert.equal(checklist.checks.length, 8);
+  assert.equal(checklist.remainingRequired, checklist.checks.filter((c: any) => c.state === 'required').length);
+  assert.equal(checklist.configured, checklist.remainingRequired === 0);
+  assert.equal((await req('/owner/onboarding/readiness')).status, 401);
+  assert.equal(JSON.stringify(checklist).includes('razorpaySecretEnc'), false);
+
   // 3. Billing, Offers, CRM, Inventory, Forecast, HR endpoints
   const [billing, offers, crm, inv, forecast, payroll, xlsxRes] = await Promise.all([
     req('/billing/status', { headers: ownerHeaders }),
