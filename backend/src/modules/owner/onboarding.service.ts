@@ -1,8 +1,9 @@
 import { db } from '@foodmart/database';
 import { buildSetupChecks } from '@foodmart/shared';
+export { getOnboardingReadinessSingleQuery as getOnboardingReadiness } from './onboarding.read-model';
 
 /** Read-only, tenant-scoped snapshot. A configured system still requires operational acceptance. */
-export async function getOnboardingReadiness(restaurantId: string) {
+export async function getOnboardingReadinessLegacy(restaurantId: string) {
   const [restaurant, activeBranches, availableMenuItems, activeTables, activeStaff, taxConfig] = await Promise.all([
     db.restaurant.findUnique({ where: { id: restaurantId }, select: {
       setupCompleted: true, allowDineIn: true, allowTakeaway: true, allowReservations: true,

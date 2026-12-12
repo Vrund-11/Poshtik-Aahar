@@ -13,6 +13,11 @@
 5. Engineering foundation: reusable UI primitives, identity/session abstractions, configuration validation, test fixtures, observability, backup and deployment templates; document boundaries before extracting standalone packages. React 19 migration only with builds/E2E. Keep Hono, PostgreSQL, Prisma and SSE until evidence warrants change.
 6. Release: migrate a copy of V1 test data, compare transactions, permissions and reports, restore backup, verify rollback, confirm pilot acceptance. No V2 production deployment before this gate.
 
+## Stack experiment gates (V2)
+- `apps/operations`: Vite + TanStack Router preview, migrate routes incrementally after parity. Use existing API, cookie sessions and shared source-level API import; no database access in browser. Local preview only; deployment routing and SEO/static marketing separation need separate validation.
+- Benchmark Prisma model reads vs optimized parameterized SQL vs Drizzle with the same result set. Keep Prisma as production adapter until verified TLS, transaction semantics, schema/migration ownership and regression parity for Drizzle. Do not disable TLS verification. Bun/Go not currently installed; runtime migration requires isolated performance and compatibility evidence.
+- Keep a single physical checkout; V1 remains at bdde272. No duplicate data migration or payment simulation against production.
+
 ## First implementation slice
 - Deterministic outlet presets (no tax or gateway activation assumptions).
 - Owner-only read-only configuration checklist backed by actual tenant-scoped records. No schema changes.

@@ -18,6 +18,9 @@
 
 ## 2. Completed Work Log
 
+### [ChatGPT / LocalBridge — 2026-12-12] V2 stack experiment
+- Vite/TanStack Router owner workspace prototype passes real cookie login/readiness/reload/sign-out. Selective import reduces preview gzip JS 133.07→107.06 kB. Setup DB query consolidated 6→1, two-tenant parity; p95 308→159.8ms. Drizzle benchmark blocked by certificate trust; production Prisma retained. Builds, 24 unit, 6 browser, API suite and audit gate passed. V1 unchanged; no deployment.
+
 ### [ChatGPT / LocalBridge — 2026-12-12] V2 React 19
 - Aligned React/React DOM at 19.3.1 and eliminated duplicate runtime versions; builds, 24 unit tests, 5 browser tests, seeded API suite and high-severity audit gate passed. V1 unchanged.
 

@@ -6,6 +6,7 @@
   "description": "Foodmart Restaurant OS Platform",
   "workspaces": [
     "apps/web",
+    "apps/operations",
     "backend",
     "packages/*",
     "prisma"
@@ -23,6 +24,9 @@
     "db:seed": "npm run seed --workspace=prisma"
   },
   "devDependencies": {
+    "drizzle-orm": "0.45.4",
+    "pg": "8.23.1",
+    "@types/pg": "8.23.1",
     "@next/swc-win32-x64-msvc": "^16.2.10",
     "@playwright/test": "^1.65.2",
     "autoprefixer": "^10.5.2",
