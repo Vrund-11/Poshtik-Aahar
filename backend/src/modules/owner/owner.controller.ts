@@ -76,6 +76,9 @@ router.use('*', async (c, next) => {
 
   const path = c.req.path;
   const method = c.req.method;
+  if (staff.mustChangePassword && !(user as any).impersonatedBy) {
+    return c.json({ success: false, message: 'Change your temporary password before opening the owner workspace' }, 403);
+  }
   const hasPerm = (perm: StaffPermissionKey) =>
     hasStaffPermission(
       staff.role,

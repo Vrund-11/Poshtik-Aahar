@@ -21,7 +21,7 @@ SELECT r."setupCompleted" AS "defaultsSaved", r."allowDineIn", r."allowTakeaway"
          JOIN "Branch" b ON b.id = f."branchId"
          WHERE b."restaurantId" = r.id AND b."isActive" AND t."isActive") AS "activeTables",
        (SELECT COUNT(*)::int FROM "Staff" s WHERE s."restaurantId" = r.id AND s."isActive") AS "activeStaff",
-       EXISTS(SELECT 1 FROM "tax_configs" tc WHERE tc."restaurantId" = r.id) AS "taxConfigured"
+       (r."setupCompleted" AND EXISTS(SELECT 1 FROM "tax_configs" tc WHERE tc."restaurantId" = r.id)) AS "taxConfigured"
 FROM "Restaurant" r WHERE r.id = `;
 export function readinessFromFacts(facts?: SetupFacts | null) {
   if (!facts) return null;

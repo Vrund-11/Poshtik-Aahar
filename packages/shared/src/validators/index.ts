@@ -25,17 +25,30 @@ export const loginStaffSchema = z.object({
 });
 
 export const createRestaurantSchema = z.object({
-  name: z.string().min(2, 'Restaurant name must be at least 2 characters'),
-  description: z.string().optional(),
-  cuisineType: z.string().optional(),
-  plan: z.enum(['TRIAL', 'BASIC', 'GROWTH', 'SUSPENDED']).default('TRIAL'),
-  planDurationDays: z.coerce.number().optional().default(30),
-  ownerName: z.string().min(2, 'Owner name must be at least 2 characters'),
-  ownerEmail: z.string().email('Invalid owner email address'),
-  ownerPhone: z.string().min(10, 'Owner phone must be at least 10 digits'),
-  allowDineIn: z.boolean().optional().default(true),
-  allowTakeaway: z.boolean().optional().default(true),
-  allowReservations: z.boolean().optional().default(true),
+  name: z.string().trim().min(2).max(120),
+  description: z.string().trim().max(2000).optional(),
+  cuisineType: z.string().trim().max(120).optional(),
+  plan: z.enum(['TRIAL', 'BASIC', 'GROWTH']).default('TRIAL'),
+  planDurationDays: z.coerce.number().int().min(1).max(3660).default(30),
+  ownerName: z.string().trim().min(2).max(120),
+  ownerEmail: z.string().trim().toLowerCase().email('Invalid owner email address'),
+  ownerPhone: z.string().trim().regex(/^(?:\+91[ -]?)?[6-9]\d{9}$/, 'Enter a valid Indian mobile number'),
+  allowDineIn: z.boolean().default(true),
+  allowTakeaway: z.boolean().default(true),
+  allowReservations: z.boolean().default(true),
+  initialOutlet: z.object({
+    name: z.string().trim().min(2).max(100),
+    address: z.string().trim().min(5).max(500),
+    floorName: z.string().trim().min(1).max(80).default('Ground floor'),
+    tableCount: z.coerce.number().int().min(0).max(100).default(0),
+    tableCapacity: z.coerce.number().int().min(1).max(30).default(4),
+  }).optional(),
+}).superRefine((data, ctx) => {
+  if (!data.allowDineIn && !data.allowTakeaway) ctx.addIssue({ code: 'custom', path: ['allowDineIn'], message: 'Enable at least one service' });
+  if (data.allowReservations && !data.allowDineIn) ctx.addIssue({ code: 'custom', path: ['allowReservations'], message: 'Reservations require dine-in' });
+  const count = data.initialOutlet?.tableCount ?? 0;
+  if (!data.allowDineIn && count > 0) ctx.addIssue({ code: 'custom', path: ['initialOutlet', 'tableCount'], message: 'Takeaway-only outlets do not need dining tables' });
+  if (data.plan === 'BASIC' && count > 5) ctx.addIssue({ code: 'custom', path: ['initialOutlet', 'tableCount'], message: 'Starter allows up to five active tables' });
 });
 
 export const updateRestaurantSchema = z.object({

@@ -1,5 +1,7 @@
 # Foodmart V2 — execution and release contracts
 
+Current ordered work and continuation rules: [05-V2-EXECUTION-QUEUE.md](05-V2-EXECUTION-QUEUE.md).
+
 ## Boundaries
 - V1 release candidate `release/v1-candidate` at `bdde272` remains untouched. No duplicate checkout, no paid resources, no runtime AI, no production DB writes during development.
 - V2 branch `refactor/v2`; one checkout. Reuse existing schema and contracts until migrations have compatibility/rollback tests. V1 still needs production acceptance, backup/restore, load testing and hosting.

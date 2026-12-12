@@ -183,17 +183,9 @@ export default function AdminDashboard() {
             Restaurant Partners
           </h1>
         </div>
-        <button
-          onClick={() => {
-            setErrorMsg('');
-            setSuccessMsg('');
-            setCreateModalOpen(true);
-          }}
-          className="px-4 py-2 rounded-lg bg-[#B02F00] hover:bg-[#962800] text-white text-xs font-semibold flex items-center gap-1.5 transition-colors"
-        >
-          <span className="material-symbols-outlined text-[18px]">add</span>
-          Add Restaurant
-        </button>
+        <Link href="/admin/restaurants/setup" className="px-4 py-2 rounded-lg bg-[#B02F00] hover:bg-[#962800] text-white text-xs font-semibold flex items-center gap-1.5">
+          <span className="material-symbols-outlined text-[18px]">add</span> Add Restaurant
+        </Link>
       </div>
 
       {/* KPI Strip */}

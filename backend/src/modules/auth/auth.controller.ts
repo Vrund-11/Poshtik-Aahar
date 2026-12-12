@@ -989,11 +989,11 @@ router.post(
       return c.json({ success: false, message: 'Forbidden during Admin impersonation session' }, 403);
     }
     const { newPassword } = c.req.valid('json');
+    const staff = await db.staff.findUnique({ where: { id: user.userId }, select: { isActive: true, mustChangePassword: true } });
+    if (!staff?.isActive || !staff.mustChangePassword) return c.json({ success: false, message: 'First-password change is not available for this account' }, 403);
     const passwordHash = await hashPassword(newPassword);
-    await db.staff.update({
-      where: { id: user.userId },
-      data: { passwordHash, mustChangePassword: false },
-    });
+    const changed = await db.staff.updateMany({ where: { id: user.userId, isActive: true, mustChangePassword: true }, data: { passwordHash, mustChangePassword: false } });
+    if (changed.count !== 1) return c.json({ success: false, message: 'Password was already changed' }, 409);
     return c.json({ success: true, message: 'Password updated successfully' });
   }
 );

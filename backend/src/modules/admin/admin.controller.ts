@@ -19,7 +19,8 @@ import { signAccessToken } from '../../lib/jwt';
 import { setAccessTokenCookie } from '../../lib/cookie';
 import { redis } from '../../config/redis';
 import { publish } from '../../lib/sse';
-import { env } from '../../config/env';
+import { provisionRestaurant, ProvisioningConflict } from './provisioning.service';
+import { getOnboardingReadinessSingleQuery } from '../owner/onboarding.read-model';
 import { generateUniqueTableShortCode, ensureTablesHaveShortCodes } from '../../lib/tableCodes';
 import { uploadToR2, validateImageMagicBytes } from '../../lib/r2';
 import {
@@ -92,141 +93,21 @@ router.get('/restaurants', async (c) => {
 // POST /admin/restaurants (Create + Owner Account)
 // ─────────────────────────────────────────────
 router.post('/restaurants', zValidator('json', createRestaurantSchema), async (c) => {
-  const body = c.req.valid('json');
-
-  // Check if owner email is already registered in Staff table
-  const existingStaff = await db.staff.findUnique({
-    where: { email: body.ownerEmail },
-  });
-
-  if (existingStaff) {
-    c.status(400);
-    return c.json({
-      success: false,
-      message: 'Owner email is already registered as a staff or owner account',
-    });
-  }
-
-  // Generate a random 10-character password for the owner
-  const generatedPassword = crypto.randomBytes(5).toString('hex');
-  const passwordHash = await hashPassword(generatedPassword);
-
-  // Set plan expiration date
-  const planExpiresAt = new Date();
-  planExpiresAt.setDate(planExpiresAt.getDate() + body.planDurationDays);
-
-  // Use transaction to create everything atomically
-  const result = await db.$transaction(async (tx) => {
-    // 1. Create restaurant
-    const restaurant = await tx.restaurant.create({
-      data: {
-        name: body.name,
-        description: body.description,
-        cuisineType: body.cuisineType,
-        plan: body.plan,
-        status: body.plan === 'TRIAL' ? 'TRIAL' : 'ACTIVE',
-        planExpiresAt,
-        allowDineIn: body.allowDineIn !== undefined ? body.allowDineIn : true,
-        allowTakeaway: body.allowTakeaway !== undefined ? body.allowTakeaway : true,
-        allowReservations: body.allowReservations !== undefined ? body.allowReservations : true,
-      },
-    });
-
-    // 2. Create Owner account
-    const owner = await tx.staff.create({
-      data: {
-        restaurantId: restaurant.id,
-        name: body.ownerName,
-        email: body.ownerEmail,
-        phone: body.ownerPhone,
-        passwordHash,
-        role: 'OWNER',
-        mustChangePassword: true,
-      },
-    });
-
-    // 3. Create default active main Menu
-    const menu = await tx.menu.create({
-      data: {
-        restaurantId: restaurant.id,
-        name: 'Main Menu',
-        isActive: true,
-      },
-    });
-
-    // 4. Create default configs (Tax, Loyalty)
-    await tx.taxConfig.create({
-      data: {
-        restaurantId: restaurant.id,
-        gstPercent: 5.0, // default 5%
-        isActive: true,
-      },
-    });
-
-    await tx.loyaltyConfig.create({
-      data: {
-        restaurantId: restaurant.id,
-        pointsPerHundred: 1.0, // default 1 point per 100 Rs spent
-        isActive: true,
-      },
-    });
-
-    return { restaurant, owner, menu };
-  });
-
-  // Send credentials email via Resend
-  const loginUrl = `${env.PARTNER_APP_URL}/login`;
-  
   try {
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        'Authorization': `Bearer ${env.RESEND_API_KEY}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from: env.RESEND_FROM || 'noreply@foodmart.com',
-        to: body.ownerEmail,
-        subject: 'Welcome to PostiKK Aaharr! Your Owner Credentials',
-        html: `
-          <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #eee; border-radius: 10px;">
-            <h2 style="color: #4f46e5;">Welcome to PostiKK Aaharr Restaurant OS</h2>
-            <p>Hello ${body.ownerName},</p>
-            <p>Your restaurant <strong>${body.name}</strong> has been successfully registered on our platform.</p>
-            <p>Here are your owner dashboard login credentials:</p>
-            <div style="background-color: #f3f4f6; padding: 15px; border-radius: 5px; margin: 20px 0;">
-              <p style="margin: 5px 0;"><strong>Login URL:</strong> <a href="${loginUrl}">${loginUrl}</a></p>
-              <p style="margin: 5px 0;"><strong>Username / Email:</strong> ${body.ownerEmail}</p>
-              <p style="margin: 5px 0;"><strong>Temporary Password:</strong> ${generatedPassword}</p>
-            </div>
-            <p style="color: #ef4444; font-size: 14px;"><strong>Please change your password immediately after logging in.</strong></p>
-            <p>Your plan is set to <strong>${body.plan}</strong>, expiring on ${planExpiresAt.toDateString()}.</p>
-          </div>
-        `,
-      }),
-    });
-
-    if (!res.ok) {
-      const errText = await res.text();
-      console.error('Failed to send onboarding email via Resend:', errText);
-    }
-  } catch (err) {
-    console.error('Error sending onboarding email:', err);
+    const data = await provisionRestaurant(c.req.valid('json'));
+    c.header('Cache-Control', 'no-store');
+    return c.json({ success: true, message: 'Restaurant and owner created. Share the temporary password privately; no email was sent.', data });
+  } catch (error) {
+    if (error instanceof ProvisioningConflict) return c.json({ success: false, message: error.message }, 409);
+    throw error;
   }
+});
 
-  return c.json({
-    success: true,
-    message: 'Restaurant and owner account created successfully. Credentials emailed.',
-    data: {
-      restaurant: result.restaurant,
-      owner: {
-        id: result.owner.id,
-        name: result.owner.name,
-        email: result.owner.email,
-        temporaryPassword: generatedPassword, // returned for test validation
-      },
-    },
-  });
+router.get('/restaurants/:id/readiness', async (c) => {
+  const data = await getOnboardingReadinessSingleQuery(c.req.param('id'));
+  if (!data) return c.json({ success: false, message: 'Restaurant not found' }, 404);
+  c.header('Cache-Control', 'no-store');
+  return c.json({ success: true, data });
 });
 
 // ─────────────────────────────────────────────

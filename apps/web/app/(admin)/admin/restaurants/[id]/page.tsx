@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { api, getCookie, setCookie } from '@foodmart/shared';
+import { api, getCookie, setCookie, type SetupCheck } from '@foodmart/shared';
 import { Badge, Button, PageHeader, StatCard, formatInr } from '@/components/ui';
 import { DietaryDot, DishPhoto, compressImageForUpload } from '@/components/DishPhoto';
 import { MenuImportModal } from '../../../../(pos)/owner/_components/MenuImportModal';
@@ -13,6 +13,7 @@ export default function AdminRestaurantMasterConsole() {
   const { id } = useParams<{ id: string }>();
   const [tab, setTab] = useState<'OVERVIEW' | 'MENU' | 'CONFIG' | 'STAFF'>('OVERVIEW');
   const [data, setData] = useState<any>(null);
+  const [readiness, setReadiness] = useState<{ checks: SetupCheck[]; remainingRequired: number; configured: boolean } | null>(null);
   const [menuData, setMenuData] = useState<{ categories: any[]; branches: any[]; invoices: any[] }>({
     categories: [],
     branches: [],
@@ -48,10 +49,13 @@ export default function AdminRestaurantMasterConsole() {
 
   const loadAll = async () => {
     try {
-      const [restRes, menuRes]: any = await Promise.all([
+      setReadiness(null);
+      const [restRes, menuRes, readinessRes]: any = await Promise.all([
         api.get(`/api/v1/admin/restaurants/${id}`),
         api.get(`/api/v1/admin/restaurants/${id}/menu`),
+        api.get(`/api/v1/admin/restaurants/${id}/readiness`).catch(() => null),
       ]);
+      if (readinessRes?.success) setReadiness(readinessRes.data);
       if (restRes?.success && restRes.data) {
         setData(restRes.data);
         setPlan(restRes.data.plan);
@@ -211,6 +215,10 @@ export default function AdminRestaurantMasterConsole() {
       {msg && <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">{msg}</div>}
       {err && <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">{err}</div>}
 
+      <section className="rounded-xl border border-[#E7DDD0] bg-white p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Configuration handoff</h2><Button size="sm" variant="outline" onClick={loadAll}>Refresh progress</Button></div>
+        {readiness ? <><p className="text-sm text-[#5B4B41]">{readiness.remainingRequired ? readiness.remainingRequired + ' required checks remaining' : 'Configuration complete — operational acceptance still required'}</p><div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-2">{readiness.checks.map(check=><div key={check.id} className="rounded-lg border border-[#EFE7DA] p-3 text-xs"><span className="font-semibold block">{check.label}</span><span className={check.state==='complete'?'text-emerald-700':check.state==='required'?'text-amber-800':'text-[#5B4B41]'}>{check.state==='complete'?'Configured':check.state==='required'?'Needs attention':'Optional'}</span></div>)}</div></>:<p className="text-sm text-[#5B4B41]">Checklist unavailable. Refresh progress to verify configuration.</p>}
+      </section>
       <div className="flex flex-wrap gap-2 border-b border-[#E7DDD0] pb-3 text-xs">
         {[
           { key: 'OVERVIEW', label: '1. Overview & Billing' },

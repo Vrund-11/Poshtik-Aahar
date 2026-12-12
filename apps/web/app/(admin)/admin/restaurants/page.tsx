@@ -165,17 +165,9 @@ export default function AdminRestaurants() {
             Onboard outlets and manage active subscriptions ({totalCount} total, {activeCount} active, {trialCount} trial)
           </p>
         </div>
-        <button
-          onClick={() => {
-            setErrorMsg('');
-            setSuccessMsg('');
-            setCreateModalOpen(true);
-          }}
-          className="px-4 py-2 rounded-lg bg-[#B02F00] hover:bg-[#962800] text-white text-xs font-semibold flex items-center gap-1.5"
-        >
-          <span className="material-symbols-outlined text-[18px]">add</span>
-          Add Restaurant
-        </button>
+        <Link href="/admin/restaurants/setup" className="px-4 py-2 rounded-lg bg-[#B02F00] hover:bg-[#962800] text-white text-xs font-semibold flex items-center gap-1.5">
+          <span className="material-symbols-outlined text-[18px]">add</span> Add Restaurant
+        </Link>
       </div>
 
       <div className="bg-white border border-[#E7DDD0] rounded-xl p-3.5 flex flex-wrap items-center gap-3">

@@ -18,6 +18,9 @@
 
 ## 2. Completed Work Log
 
+### [ChatGPT / LocalBridge — 2026-12-12] V2 guided provisioning
+- Unified admin wizard and atomic tenant/outlet/table/owner creation; manual password handoff, no tax assumption, paused QR, owner/admin readiness parity and first-password owner-workspace gate. Builds, 24 unit, 6 browser regressions and disposable provisioning handoff API test passed. Dedicated admin browser and wider go-live/password enforcement pending. Queue in 05-V2-EXECUTION-QUEUE.md.
+
 ### [ChatGPT / LocalBridge — 2026-12-12] V2 stack experiment
 - Vite/TanStack Router owner workspace prototype passes real cookie login/readiness/reload/sign-out. Selective import reduces preview gzip JS 133.07→107.06 kB. Setup DB query consolidated 6→1, two-tenant parity; p95 308→159.8ms. Drizzle benchmark blocked by certificate trust; production Prisma retained. Builds, 24 unit, 6 browser, API suite and audit gate passed. V1 unchanged; no deployment.
 

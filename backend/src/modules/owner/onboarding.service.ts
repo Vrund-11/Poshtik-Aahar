@@ -19,7 +19,7 @@ export async function getOnboardingReadinessLegacy(restaurantId: string) {
   if (!restaurant) return null;
   const checks = buildSetupChecks({
     defaultsSaved: restaurant.setupCompleted, activeBranches, availableMenuItems, activeTables, activeStaff,
-    taxConfigured: Boolean(taxConfig), allowDineIn: restaurant.allowDineIn, allowTakeaway: restaurant.allowTakeaway,
+    taxConfigured: restaurant.setupCompleted && Boolean(taxConfig), allowDineIn: restaurant.allowDineIn, allowTakeaway: restaurant.allowTakeaway,
     allowReservations: restaurant.allowReservations, qrOrderingPaused: restaurant.qrOrderingPaused,
     prepaidRequired: restaurant.securityMode === 'PREPAID_FIRST',
     gatewayConfigured: Boolean(restaurant.onlinePayEnabled && restaurant.razorpayKeyId && restaurant.razorpaySecretEnc && restaurant.razorpayWebhookSecretEnc),

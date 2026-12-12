@@ -34,11 +34,12 @@ export default function OwnerOnboardingQuizPage() {
       const r = res.data.restaurant;
       setExisting(Boolean(r.setupCompleted));
       setUpiId(r.upiId || '');
-      if (r.setupCompleted) {
-        setTeamTemplate('');
-        setDefaults(prev => ({ ...prev, securityMode: r.securityMode, allowDineIn: r.allowDineIn, allowTakeaway: r.allowTakeaway, allowReservations: r.allowReservations }));
-      }
-      if (res.data.taxConfig) setGstPercent(String(res.data.taxConfig.isActive ? res.data.taxConfig.gstPercent : 0));
+      const suggested: PlaceType = !r.allowDineIn ? 'TAKEAWAY_CLOUD' : !r.allowTakeaway ? 'FINE_DINE' : r.allowReservations ? 'CASUAL_DINEIN' : 'CAFE_SNACKS';
+      setPlaceType(suggested);
+      setTeamTemplate(r.setupCompleted ? '' : OUTLET_PRESETS[suggested].teamTemplate);
+      setDefaults({ ...OUTLET_PRESETS[suggested], securityMode: r.securityMode, allowDineIn: r.allowDineIn, allowTakeaway: r.allowTakeaway, allowReservations: r.allowReservations });
+      // A newly provisioned placeholder tax record is not tax confirmation.
+      if (r.setupCompleted && res.data.taxConfig) setGstPercent(String(res.data.taxConfig.isActive ? res.data.taxConfig.gstPercent : 0));
     }).catch(err => {
       if (active) { setLoadFailed(true); setError(err instanceof Error ? err.message : 'Unable to load settings.'); }
     }).finally(() => { if (active) setLoading(false); });
