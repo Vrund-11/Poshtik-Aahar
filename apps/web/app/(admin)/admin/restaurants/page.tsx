@@ -28,17 +28,9 @@ export default function AdminRestaurants() {
   const [planFilter, setPlanFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
 
-  const [createModalOpen, setCreateModalOpen] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [selectedRestaurant, setSelectedRestaurant] = useState<Restaurant | null>(null);
 
-  const [newName, setNewName] = useState('');
-  const [newOwnerName, setNewOwnerName] = useState('');
-  const [newOwnerEmail, setNewOwnerEmail] = useState('');
-  const [newOwnerPhone, setNewOwnerPhone] = useState('');
-  const [newPlan, setNewPlan] = useState<'TRIAL' | 'BASIC' | 'GROWTH'>('TRIAL');
-  const [newDuration, setNewDuration] = useState(30);
-  const [successMsg, setSuccessMsg] = useState('');
 
   const [editPlan, setEditPlan] = useState<'TRIAL' | 'BASIC' | 'GROWTH' | 'SUSPENDED'>('TRIAL');
   const [editStatus, setEditStatus] = useState<'ACTIVE' | 'TRIAL' | 'EXPIRED' | 'SUSPENDED'>('ACTIVE');
@@ -68,37 +60,6 @@ export default function AdminRestaurants() {
   useEffect(() => {
     fetchRestaurants();
   }, [search, planFilter, statusFilter]);
-
-  const handleCreateRestaurant = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmitting(true);
-    setErrorMsg('');
-    setSuccessMsg('');
-    try {
-      const res: any = await api.post('/api/v1/admin/restaurants', {
-        name: newName,
-        ownerName: newOwnerName,
-        ownerEmail: newOwnerEmail,
-        ownerPhone: newOwnerPhone,
-        plan: newPlan,
-        planDurationDays: newDuration,
-      });
-      if (res.success) {
-        setSuccessMsg(`Onboarded successfully! Generated Owner Password: ${res.data.owner.temporaryPassword}`);
-        setNewName('');
-        setNewOwnerName('');
-        setNewOwnerEmail('');
-        setNewOwnerPhone('');
-        fetchRestaurants();
-      } else {
-        setErrorMsg(res.message || 'Failed to create partner.');
-      }
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Something went wrong.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
   const handleOpenEditModal = (r: Restaurant) => {
     setSelectedRestaurant(r);
@@ -255,59 +216,6 @@ export default function AdminRestaurants() {
           </div>
         )}
       </div>
-
-      {createModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
-          <div className="bg-white w-full max-w-lg rounded-xl border border-[#E7DDD0] shadow-lg overflow-hidden">
-            <div className="px-5 py-4 border-b border-[#EFE7DA] flex justify-between items-center">
-              <h3 className="text-base font-bold text-[#1F1B10]">Add Restaurant Partner</h3>
-              <button onClick={() => setCreateModalOpen(false)} className="text-[#5B4B41]">
-                <span className="material-symbols-outlined text-[18px]">close</span>
-              </button>
-            </div>
-            <form onSubmit={handleCreateRestaurant} className="p-5 space-y-3 text-xs">
-              {errorMsg && <div className="p-2.5 rounded bg-red-50 border border-red-200 text-red-700">{errorMsg}</div>}
-              {successMsg && <div className="p-2.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">{successMsg}</div>}
-              <div>
-                <label className="font-semibold text-[#5B4B41] block mb-1">Restaurant Name *</label>
-                <input required value={newName} onChange={(e) => setNewName(e.target.value)} className="w-full h-9 px-3 border border-[#DDD2C3] rounded-lg" />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-[#5B4B41] block mb-1">Owner Name *</label>
-                  <input required value={newOwnerName} onChange={(e) => setNewOwnerName(e.target.value)} className="w-full h-9 px-3 border border-[#DDD2C3] rounded-lg" />
-                </div>
-                <div>
-                  <label className="font-semibold text-[#5B4B41] block mb-1">Phone *</label>
-                  <input required value={newOwnerPhone} onChange={(e) => setNewOwnerPhone(e.target.value)} className="w-full h-9 px-3 border border-[#DDD2C3] rounded-lg" />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-[#5B4B41] block mb-1">Email *</label>
-                  <input required type="email" value={newOwnerEmail} onChange={(e) => setNewOwnerEmail(e.target.value)} className="w-full h-9 px-3 border border-[#DDD2C3] rounded-lg" />
-                </div>
-                <div>
-                  <label className="font-semibold text-[#5B4B41] block mb-1">Plan</label>
-                  <select value={newPlan} onChange={(e) => setNewPlan(e.target.value as any)} className="w-full h-9 px-3 border border-[#DDD2C3] rounded-lg bg-white">
-                    <option value="TRIAL">Trial</option>
-                    <option value="BASIC">Basic</option>
-                    <option value="GROWTH">Growth</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label className="font-semibold text-[#5B4B41] block mb-1">Duration (Days)</label>
-                <input type="number" min={1} value={newDuration} onChange={(e) => setNewDuration(Number(e.target.value))} className="w-full h-9 px-3 border border-[#DDD2C3] rounded-lg" />
-              </div>
-              <div className="flex justify-end gap-2 pt-3 border-t border-[#EFE7DA]">
-                <button type="button" onClick={() => setCreateModalOpen(false)} className="px-4 py-2 rounded-lg border border-[#DDD2C3] font-semibold">Cancel</button>
-                <button type="submit" disabled={submitting} className="px-4 py-2 rounded-lg bg-[#B02F00] text-white font-semibold">{submitting ? 'Saving...' : 'Create'}</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
 
       {editModalOpen && selectedRestaurant && (
         <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">

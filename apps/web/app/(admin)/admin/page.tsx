@@ -40,19 +40,11 @@ export default function AdminDashboard() {
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
 
-  const [createModalOpen, setCreateModalOpen] = useState(false);
   const [editModalOpen, setEditModalOpen] = useState(false);
   const [selectedRestaurant, setSelectedRestaurant] = useState<Restaurant | null>(null);
 
-  const [newName, setNewName] = useState('');
-  const [newOwnerName, setNewOwnerName] = useState('');
-  const [newOwnerEmail, setNewOwnerEmail] = useState('');
-  const [newOwnerPhone, setNewOwnerPhone] = useState('');
-  const [newPlan, setNewPlan] = useState<'TRIAL' | 'BASIC' | 'GROWTH'>('TRIAL');
-  const [newDuration, setNewDuration] = useState(30);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
-  const [successMsg, setSuccessMsg] = useState('');
 
   const [editPlan, setEditPlan] = useState<'TRIAL' | 'BASIC' | 'GROWTH' | 'SUSPENDED'>('TRIAL');
   const [editStatus, setEditStatus] = useState<'ACTIVE' | 'TRIAL' | 'EXPIRED' | 'SUSPENDED'>('ACTIVE');
@@ -76,37 +68,6 @@ export default function AdminDashboard() {
   useEffect(() => {
     fetchDashboardData();
   }, []);
-
-  const handleCreateRestaurant = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSubmitting(true);
-    setErrorMsg('');
-    setSuccessMsg('');
-    try {
-      const res: any = await api.post('/api/v1/admin/restaurants', {
-        name: newName,
-        ownerName: newOwnerName,
-        ownerEmail: newOwnerEmail,
-        ownerPhone: newOwnerPhone,
-        plan: newPlan,
-        planDurationDays: newDuration,
-      });
-      if (res.success) {
-        setSuccessMsg(`Onboarded successfully! Generated Owner Password: ${res.data.owner.temporaryPassword}`);
-        setNewName('');
-        setNewOwnerName('');
-        setNewOwnerEmail('');
-        setNewOwnerPhone('');
-        fetchDashboardData();
-      } else {
-        setErrorMsg(res.message || 'Failed to create partner.');
-      }
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Something went wrong.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
 
   const handleOpenEditModal = (r: Restaurant) => {
     setSelectedRestaurant(r);
@@ -308,133 +269,6 @@ export default function AdminDashboard() {
           </table>
         </div>
       </div>
-
-      {/* CREATE PARTNER MODAL */}
-      {createModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white w-full max-w-lg rounded-xl border border-[#E7DDD0] shadow-lg overflow-hidden">
-            <div className="px-5 py-4 border-b border-[#EFE7DA] flex items-center justify-between">
-              <h3 className="text-base font-bold text-[#1F1B10]">Create Restaurant Partner</h3>
-              <button onClick={() => setCreateModalOpen(false)} className="p-1 text-[#5B4B41]">
-                <span className="material-symbols-outlined text-[18px]">close</span>
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4">
-              {errorMsg && (
-                <div className="bg-red-50 border border-red-200 text-red-700 text-xs p-3 rounded-lg font-medium">
-                  {errorMsg}
-                </div>
-              )}
-
-              {successMsg && successMsg.includes('Password:') && (
-                <div className="bg-emerald-50 border border-emerald-200 p-3.5 rounded-lg space-y-2 text-xs">
-                  <p className="font-semibold text-emerald-800">{successMsg.split('Generated')[0]}</p>
-                  <div className="flex items-center gap-2">
-                    <code className="flex-1 bg-white px-3 py-1.5 rounded border border-[#E7DDD0] font-mono text-sm font-bold text-[#1F1B10]">
-                      {successMsg.split('Password:')[1].trim()}
-                    </code>
-                    <button
-                      type="button"
-                      onClick={() => navigator.clipboard.writeText(successMsg.split('Password:')[1].trim())}
-                      className="px-3 py-1.5 bg-[#1F1B10] text-white rounded font-semibold"
-                    >
-                      Copy
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <form onSubmit={handleCreateRestaurant} className="space-y-3 text-xs">
-                <div>
-                  <label className="font-semibold text-[#5B4B41] block mb-1">Restaurant Name *</label>
-                  <input
-                    className="w-full h-10 px-3 bg-white border border-[#DDD2C3] rounded-lg"
-                    placeholder="e.g. The Saffron Kitchen"
-                    required
-                    value={newName}
-                    onChange={(e) => setNewName(e.target.value)}
-                  />
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="font-semibold text-[#5B4B41] block mb-1">Owner Name *</label>
-                    <input
-                      className="w-full h-10 px-3 bg-white border border-[#DDD2C3] rounded-lg"
-                      placeholder="Rahul Patel"
-                      required
-                      value={newOwnerName}
-                      onChange={(e) => setNewOwnerName(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label className="font-semibold text-[#5B4B41] block mb-1">Phone Number *</label>
-                    <input
-                      className="w-full h-10 px-3 bg-white border border-[#DDD2C3] rounded-lg"
-                      placeholder="9876543210"
-                      required
-                      type="tel"
-                      value={newOwnerPhone}
-                      onChange={(e) => setNewOwnerPhone(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="font-semibold text-[#5B4B41] block mb-1">Owner Email *</label>
-                    <input
-                      className="w-full h-10 px-3 bg-white border border-[#DDD2C3] rounded-lg"
-                      placeholder="owner@restaurant.in"
-                      required
-                      type="email"
-                      value={newOwnerEmail}
-                      onChange={(e) => setNewOwnerEmail(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label className="font-semibold text-[#5B4B41] block mb-1">Plan</label>
-                    <select
-                      value={newPlan}
-                      onChange={(e) => setNewPlan(e.target.value as any)}
-                      className="w-full h-10 px-3 bg-white border border-[#DDD2C3] rounded-lg"
-                    >
-                      <option value="TRIAL">Trial (30 Days Free)</option>
-                      <option value="BASIC">Starter (₹0 Forever)</option>
-                      <option value="GROWTH">Growth (₹499/mo)</option>
-                    </select>
-                  </div>
-                </div>
-                <div>
-                  <label className="font-semibold text-[#5B4B41] block mb-1">Duration (Days)</label>
-                  <input
-                    className="w-full h-10 px-3 bg-white border border-[#DDD2C3] rounded-lg tabular-nums"
-                    type="number"
-                    min={1}
-                    value={newDuration}
-                    onChange={(e) => setNewDuration(Number(e.target.value))}
-                  />
-                </div>
-                <div className="flex justify-end gap-2 pt-3 border-t border-[#EFE7DA]">
-                  <button
-                    type="button"
-                    onClick={() => setCreateModalOpen(false)}
-                    className="px-4 py-2 rounded-lg border border-[#DDD2C3] font-semibold text-[#5B4B41]"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="px-4 py-2 rounded-lg bg-[#B02F00] hover:bg-[#962800] text-white font-semibold"
-                  >
-                    {submitting ? 'Creating...' : 'Create Restaurant'}
-                  </button>
-                </div>
-              </form>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* EDIT PLAN MODAL */}
       {editModalOpen && selectedRestaurant && (

@@ -154,6 +154,18 @@ async function run() {
   });
   assert.equal(order1Dup.status, 200);
   assert.equal((order1Dup.body as any).data.id, (order1.body as any).data.id);
+  const forbiddenReplay = await req('/orders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ sessionId, items: [{ menuItemId: firstItem.id, quantity: 1 }], clientIdempotencyKey: idemKey }),
+  });
+  assert.equal(forbiddenReplay.status, 403);
+  const counterReplay = await req('/orders/counter', {
+    method: 'POST',
+    headers: ownerHeaders,
+    body: JSON.stringify({ restaurantId, orderType: 'TAKEAWAY', items: [{ menuItemId: firstItem.id, quantity: 1 }], clientIdempotencyKey: idemKey }),
+  });
+  assert.equal(counterReplay.status, 403);
 
   // Settle bill with Cash + UPI split + confirm public WhatsApp /bill/:billToken without login
   const sessDetails = await req(`/sessions/${sessionId}`, {

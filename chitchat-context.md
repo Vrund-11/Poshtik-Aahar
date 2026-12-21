@@ -18,6 +18,9 @@
 
 ## 2. Completed Work Log
 
+### [ChatGPT / LocalBridge — 2026-12-12] V2 admin browser and order replay
+- Removed duplicate admin create modals, verified mobile real provisioning browser fixture (7.8s), fixed QR/POS retry authorization and added API regressions. Both builds, 24 unit tests, seeded API suite and audit gate passed. Inventory atomicity, concurrency, full migration and release gates remain.
+
 ### [ChatGPT / LocalBridge — 2026-12-12] V2 guided provisioning
 - Unified admin wizard and atomic tenant/outlet/table/owner creation; manual password handoff, no tax assumption, paused QR, owner/admin readiness parity and first-password owner-workspace gate. Builds, 24 unit, 6 browser regressions and disposable provisioning handoff API test passed. Dedicated admin browser and wider go-live/password enforcement pending. Queue in 05-V2-EXECUTION-QUEUE.md.
 

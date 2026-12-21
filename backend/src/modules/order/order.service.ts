@@ -9,6 +9,8 @@ import { sendPushToRestaurantStaff } from '../../lib/push';
 function sanitizeOrder(order: any) {
   return {
     ...order,
+    // Replay lookups include minimal session metadata only for authorization.
+    ...(order.session && Object.keys(order.session).length === 1 && 'tableId' in order.session ? { session: undefined } : {}),
     subtotal: Number(order.subtotal),
     taxAmount: Number(order.taxAmount),
     cgstAmount: Number(order.cgstAmount ?? 0),
@@ -45,17 +47,8 @@ export class OrderService {
   ) {
     const { sessionId, items, notes, guestName, guestPhone, clientIdempotencyKey } = data;
 
-    if (clientIdempotencyKey) {
-      const existing = await OrderRepository.findOrderByIdempotencyKey(clientIdempotencyKey);
-      if (existing) {
-        return sanitizeOrder(existing);
-      }
-    }
-
     const session = await OrderRepository.findSessionWithTable(sessionId);
-    if (!session || !['ACTIVE', 'BILL_REQUESTED'].includes(session.status)) {
-      throw new Error('Table session is not active or has not been verified yet');
-    }
+    if (!session) throw new Error('Forbidden: Invalid table session credentials');
 
     const authorizedByCustomer = Boolean(auth.userId && session.customerId && session.customerId === auth.userId);
     const authorizedByGuest = Boolean(auth.guestToken && session.guestToken === auth.guestToken);
@@ -65,6 +58,19 @@ export class OrderService {
     }
 
     const restaurantId = session.table.floor.branch.restaurantId;
+    // Authorize before replaying any existing order. A key is not an access token.
+    if (clientIdempotencyKey) {
+      const existing = await OrderRepository.findOrderByIdempotencyKey(clientIdempotencyKey);
+      if (existing) {
+        if (existing.restaurantId !== restaurantId || existing.sessionId !== sessionId || existing.source !== 'QR_GUEST') {
+          throw new Error('Forbidden: Order retry key belongs to a different order context');
+        }
+        return sanitizeOrder(existing);
+      }
+    }
+    if (!['ACTIVE', 'BILL_REQUESTED'].includes(session.status)) {
+      throw new Error('Table session is not active or has not been verified yet');
+    }
     if (session.table.floor.branch.restaurant?.qrOrderingPaused) {
       throw new Error('QR ordering is temporarily paused by staff. Please call a waiter.');
     }
@@ -197,6 +203,11 @@ export class OrderService {
     if (data.clientIdempotencyKey) {
       const existing = await OrderRepository.findOrderByIdempotencyKey(data.clientIdempotencyKey);
       if (existing) {
+        const expectedSource = data.orderType === 'DINE_IN' ? 'COUNTER_POS' : 'TAKEAWAY_COUNTER';
+        if (existing.restaurantId !== data.restaurantId || existing.type !== data.orderType || existing.source !== expectedSource ||
+            (data.orderType === 'DINE_IN' && existing.session?.tableId !== data.tableId)) {
+          throw new Error('Forbidden: Order retry key belongs to a different order context');
+        }
         return sanitizeOrder(existing);
       }
     }

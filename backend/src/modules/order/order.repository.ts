@@ -58,7 +58,7 @@ export class OrderRepository {
   static async findOrderByIdempotencyKey(key: string) {
     return db.order.findUnique({
       where: { clientIdempotencyKey: key },
-      include: { items: true },
+      include: { items: true, session: { select: { tableId: true } } },
     });
   }
 

@@ -124,6 +124,12 @@
 - Fresh shared/backend/frontend builds passed; 24/24 existing unit tests and 6/6 browser regression tests passed. New disposable fixture API test `backend/src/tests/v2-provisioning.ts` passed: unauthorized access, plan cap, atomic create, duplicate email case variants, unique tables, no email/gateway, tax review, password change, admin-owner parity and fixture-only cleanup. New admin wizard browser flow still needs dedicated verification. Existing Vite preview remains unchanged.
 - Ordered continuing work and stop rules in `05-V2-EXECUTION-QUEUE.md`. V1 release branch unchanged. No paid infrastructure, remote push, real payments or deployment. Next: remove duplicate admin modal code, dedicated admin UI test, further provisioning safety, then transactional performance and route migration.
 
+## 2026-12-12 — V2 admin browser verification and order retry security
+
+- Removed two unreachable legacy restaurant creation forms and duplicate handlers from admin overview and restaurant list. Both use the unified provisioning wizard. Added seeded-only `tests/e2e/v2-admin-provisioning.spec.ts` with unique synthetic fixture cleanup, mobile preset and plan cap validation, real account creation, private credential handoff, admin console navigation and reopen without old credentials. First run timed out on the implicit Plan label locator; corrected locator and reran successfully (7.8s). Duplicate email API checks passed in prior provisioning test; browser test does not resubmit duplicate email.
+- Fixed QR order idempotency replay before authorization: validate session credentials first, then scope retry to tenant/session/source. Counter retries require matching tenant, source, order type and table for dine-in. Preserved authorized retry even after session closure; no change to schema. Added API assertions for unauthorized replay and cross-source reuse; full seeded API suite passed. Inventory still deducted asynchronously outside order transaction; concurrent idempotency/stock/round/settlement fixes remain queued.
+- Verified Next and backend builds, 24/24 unit tests, new admin browser test, seeded API suite, production audit gate (0 critical/high, 4 moderate). V1 remains unchanged; no paid resources, deployment or remote push. Remaining full Vite migration, UI, Drizzle CA/Bun benchmarks, standalone marketing, operational acceptance and restore verification are not complete.
+
 ## 4. Next Recommended Actions
 
 1. Move repo out of OneDrive (e.g. `C:\dev\foodmart`) and push to private GitHub repo (`.github/workflows/ci.yml` ready).
