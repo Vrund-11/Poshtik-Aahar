@@ -77,7 +77,7 @@ export default function ZReportPage() {
                 target="_blank"
                 rel="noreferrer"
                 href={`https://wa.me/?text=${encodeURIComponent(
-                  `Daily Z-Report (${report.date})\nRevenue: ₹${Number(report.totalRevenue || 0).toFixed(2)}\nCash: ₹${Number(report.paymentBreakdown?.CASH || 0).toFixed(2)} | UPI: ₹${Number(report.paymentBreakdown?.UPI || 0).toFixed(2)} | Card: ₹${Number(report.paymentBreakdown?.CARD || 0).toFixed(2)}\nOrders: ${report.counts?.totalOrders ?? 0} | Closed Tables: ${report.counts?.closedTables ?? 0}`
+                  `Daily Z-Report (${report.date})\nGross: ₹${Number(report.totalRevenue || 0).toFixed(2)}\nRefunds: ₹${Number(report.refundAmount || 0).toFixed(2)}\nNet: ₹${Number(report.netRevenue ?? report.totalRevenue ?? 0).toFixed(2)}\nCash: ₹${Number(report.paymentBreakdown?.CASH || 0).toFixed(2)} | UPI: ₹${Number(report.paymentBreakdown?.UPI || 0).toFixed(2)} | Card: ₹${Number(report.paymentBreakdown?.CARD || 0).toFixed(2)}\nOrders: ${report.counts?.totalOrders ?? 0} | Closed Tables: ${report.counts?.closedTables ?? 0}`
                 )}`}
                 className="fm-btn px-3 py-2 bg-[#15803D] text-white rounded-lg text-xs font-semibold"
               >

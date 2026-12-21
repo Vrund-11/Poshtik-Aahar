@@ -1,16 +1,16 @@
 # Graph Report - foodmart  (2026-12-21)
 
 ## Corpus Check
-- 246 files · ~184,120 words
+- 246 files · ~184,080 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 1102 nodes · 1826 edges · 132 communities (98 shown, 34 thin omitted)
+- 1102 nodes · 1826 edges · 134 communities (99 shown, 35 thin omitted)
 - Extraction: 89% EXTRACTED · 11% INFERRED · 0% AMBIGUOUS · INFERRED: 195 edges (avg confidence: 0.8)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `ce606d48`
+- Built from commit: `1e69c933`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -86,9 +86,11 @@
 - [[_COMMUNITY_Community 72|Community 72]]
 - [[_COMMUNITY_Community 73|Community 73]]
 - [[_COMMUNITY_Community 74|Community 74]]
-- [[_COMMUNITY_Community 77|Community 77]]
-- [[_COMMUNITY_Community 79|Community 79]]
-- [[_COMMUNITY_Community 80|Community 80]]
+- [[_COMMUNITY_Community 75|Community 75]]
+- [[_COMMUNITY_Community 76|Community 76]]
+- [[_COMMUNITY_Community 78|Community 78]]
+- [[_COMMUNITY_Community 81|Community 81]]
+- [[_COMMUNITY_Community 82|Community 82]]
 
 ## God Nodes (most connected - your core abstractions)
 1. `Number()` - 50 edges
@@ -114,7 +116,7 @@
 - `inventoryPayloadForItems()` --calls--> `Number()`  [INFERRED]
   backend/src/modules/inventory/inventory-operations.ts → apps/web/app/(pos)/owner/billing/page.tsx
 
-## Communities (132 total, 34 thin omitted)
+## Communities (134 total, 35 thin omitted)
 
 ### Community 0 - "Community 0"
 Cohesion: 0.06
@@ -153,56 +155,60 @@ Cohesion: 0.09
 Nodes (14): cycleNextPhoto(), handleClose(), handleDishPhotoChosen(), handleFileUpload(), reset(), retryKeyword(), updateItem(), handleDishImageUpload() (+6 more)
 
 ### Community 10 - "Community 10"
-Cohesion: 0.13
-Nodes (5): authMiddleware(), optionalAuthMiddleware(), getClientIp(), rateLimit(), rbacMiddleware()
+Cohesion: 0.12
+Nodes (7): analyzeComplaint(), classifyComplaint(), authMiddleware(), optionalAuthMiddleware(), getClientIp(), rateLimit(), rbacMiddleware()
 
 ### Community 11 - "Community 11"
-Cohesion: 0.16
-Nodes (14): handleUpgrade(), loadStatus(), Number(), PublicBillPage(), resolveCustomerTier(), computeGstTotals(), completeOrderLoyaltyRewards(), evaluateCheckoutRewards() (+6 more)
-
-### Community 12 - "Community 12"
 Cohesion: 0.14
 Nodes (12): handleClaimPayment(), handleRequestPrintedBill(), loadBillData(), useSessionOrders(), useTableStream(), fetchOrders(), getAggregatedStep(), getItemCardStyle() (+4 more)
 
-### Community 14 - "Community 14"
+### Community 13 - "Community 13"
 Cohesion: 0.11
 Nodes (11): createRedisClient(), InMemoryTTLStore, isRedisReady(), startInventoryOperationWorker(), verifyAccessToken(), addConnection(), deliverLocal(), removeConnection() (+3 more)
 
-### Community 15 - "Community 15"
+### Community 14 - "Community 14"
 Cohesion: 0.14
 Nodes (9): clearAccessTokenCookie(), clearRefreshTokenCookie(), isProd(), setAccessTokenCookie(), setRefreshTokenCookie(), signRefreshToken(), verifyRefreshToken(), handleSubmit() (+1 more)
 
-### Community 16 - "Community 16"
-Cohesion: 0.14
-Nodes (12): analyzeComplaint(), classifyComplaint(), formatInvoiceNumber(), getIndianFiscalYearTag(), makeOrderAccessKey(), verifyOrderAccessKey(), resolveServerItemPricing(), hasPerm() (+4 more)
+### Community 15 - "Community 15"
+Cohesion: 0.25
+Nodes (11): Number(), resolveCustomerTier(), computeGstTotals(), completeOrderLoyaltyRewards(), evaluateCheckoutRewards(), generateUniqueRewardCode(), signLoyaltyToken(), verifyLoyaltyToken() (+3 more)
 
-### Community 17 - "Community 17"
+### Community 16 - "Community 16"
 Cohesion: 0.16
 Nodes (7): Badge(), Button(), Card(), fetchOwnerDashboard(), handleSubmit(), SetupRestaurant(), pollReservationStatus()
+
+### Community 17 - "Community 17"
+Cohesion: 0.18
+Nodes (7): sendPushToRestaurantStaff(), OrderService, sanitizeOrder(), hasPerm(), verifyBranchOwnership(), verifyStaffForRestaurant(), hasStaffPermission()
+
+### Community 18 - "Community 18"
+Cohesion: 0.25
+Nodes (3): publish(), buildThreeCodes(), TableService
 
 ### Community 19 - "Community 19"
 Cohesion: 0.24
 Nodes (11): addCuisine(), fetchBranches(), fetchFloors(), fetchRestaurant(), fetchTables(), handleAddBranch(), handleAddFloor(), handleAddTable() (+3 more)
 
 ### Community 20 - "Community 20"
-Cohesion: 0.3
-Nodes (4): sendPushToRestaurantStaff(), publish(), OrderService, sanitizeOrder()
-
-### Community 21 - "Community 21"
 Cohesion: 0.23
 Nodes (4): AuthProvider(), getCookie(), removeCookie(), setCookie()
 
-### Community 22 - "Community 22"
+### Community 21 - "Community 21"
 Cohesion: 0.24
 Nodes (5): fetchComplaints(), getSentimentEmoji(), getUrgencyColor(), handleResolve(), markResolved()
 
-### Community 23 - "Community 23"
+### Community 22 - "Community 22"
 Cohesion: 0.26
 Nodes (5): copyPassword(), generatePassword(), handleSave(), fetchAnalytics(), useAuth()
 
-### Community 24 - "Community 24"
+### Community 23 - "Community 23"
 Cohesion: 0.29
 Nodes (7): useQueue(), fetchBranches(), fetchQueue(), getElapsedTimeMins(), handleAddGuest(), handleCallGuest(), handleSeatGuest()
+
+### Community 24 - "Community 24"
+Cohesion: 0.26
+Nodes (6): formatInvoiceNumber(), getIndianFiscalYearTag(), makeOrderAccessKey(), verifyOrderAccessKey(), resolveServerItemPricing(), sanitizeOrder()
 
 ### Community 25 - "Community 25"
 Cohesion: 0.21
@@ -237,12 +243,12 @@ Cohesion: 0.5
 Nodes (5): fetchRestaurants(), handleCreateRestaurant(), handleEditRestaurant(), handleOpenEditModal(), handleQuickToggle()
 
 ### Community 35 - "Community 35"
-Cohesion: 0.39
-Nodes (5): formatTime(), handleCallServer(), handleCodeSelection(), handleRegenerate(), handleVerify()
-
-### Community 36 - "Community 36"
 Cohesion: 0.32
 Nodes (3): InventoryService, getNowIST(), isOfferActiveAt()
+
+### Community 36 - "Community 36"
+Cohesion: 0.39
+Nodes (5): formatTime(), handleCallServer(), handleCodeSelection(), handleRegenerate(), handleVerify()
 
 ### Community 37 - "Community 37"
 Cohesion: 0.36
@@ -279,16 +285,16 @@ Nodes (4): async(), handleCreateOffer(), handlePublishCombo(), loadAll()
 ## Knowledge Gaps
 - **1 isolated node(s):** `ProvisioningConflict`
   These have ≤1 connection - possible missing edges or undocumented components.
-- **34 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **35 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Number()` connect `Community 11` to `Community 0`, `Community 2`, `Community 3`, `Community 4`, `Community 5`, `Community 6`, `Community 7`, `Community 14`, `Community 16`, `Community 17`, `Community 19`, `Community 20`, `Community 23`, `Community 24`, `Community 25`, `Community 35`, `Community 36`, `Community 37`, `Community 43`, `Community 45`, `Community 47`, `Community 57`, `Community 73`?**
+- **Why does `Number()` connect `Community 15` to `Community 0`, `Community 2`, `Community 3`, `Community 4`, `Community 5`, `Community 6`, `Community 7`, `Community 13`, `Community 16`, `Community 17`, `Community 19`, `Community 22`, `Community 23`, `Community 24`, `Community 25`, `Community 35`, `Community 36`, `Community 37`, `Community 43`, `Community 45`, `Community 47`, `Community 57`, `Community 73`, `Community 74`, `Community 75`?**
   _High betweenness centrality (0.399) - this node is a cross-community bridge._
-- **Why does `useAuth()` connect `Community 23` to `Community 0`, `Community 1`, `Community 3`, `Community 4`, `Community 8`, `Community 15`, `Community 17`, `Community 19`, `Community 21`, `Community 22`, `Community 24`, `Community 27`, `Community 28`, `Community 29`, `Community 32`, `Community 39`, `Community 45`, `Community 61`, `Community 62`?**
+- **Why does `useAuth()` connect `Community 22` to `Community 0`, `Community 1`, `Community 3`, `Community 4`, `Community 8`, `Community 14`, `Community 16`, `Community 19`, `Community 20`, `Community 21`, `Community 23`, `Community 27`, `Community 28`, `Community 29`, `Community 32`, `Community 39`, `Community 45`, `Community 61`, `Community 62`?**
   _High betweenness centrality (0.183) - this node is a cross-community bridge._
-- **Why does `Button()` connect `Community 17` to `Community 32`, `Community 1`, `Community 34`, `Community 3`, `Community 4`, `Community 41`, `Community 9`, `Community 46`, `Community 19`, `Community 23`, `Community 22`, `Community 55`, `Community 56`, `Community 24`, `Community 27`, `Community 29`, `Community 57`?**
+- **Why does `Button()` connect `Community 16` to `Community 32`, `Community 1`, `Community 34`, `Community 3`, `Community 4`, `Community 41`, `Community 9`, `Community 46`, `Community 19`, `Community 23`, `Community 21`, `Community 22`, `Community 55`, `Community 57`, `Community 58`, `Community 27`, `Community 29`?**
   _High betweenness centrality (0.098) - this node is a cross-community bridge._
 - **Are the 49 inferred relationships involving `Number()` (e.g. with `SetupRestaurant()` and `PublicBillPage()`) actually correct?**
   _`Number()` has 49 INFERRED edges - model-reasoned connections that need verification._

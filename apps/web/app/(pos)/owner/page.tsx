@@ -115,10 +115,6 @@ export default function OwnerDashboard() {
     month: 'short',
   });
 
-  const delta = data?.revenueDeltaPct;
-  const deltaText =
-    typeof delta === 'number' ? `${delta >= 0 ? '+' : ''}${delta}%` : null;
-
   const shortcuts = [
     { title: 'Floor Plan', desc: 'Tables & GST split checkout', href: '/manager', icon: 'table_restaurant' },
     { title: 'Counter POS', desc: 'Walk-in & takeaway KOT', href: '/pos', icon: 'point_of_sale' },
@@ -187,8 +183,7 @@ export default function OwnerDashboard() {
           label="Today's Net Sales"
           value={formatInr(data?.todayNetRevenue ?? data?.todayRevenue ?? 0)}
           icon="payments"
-          delta={deltaText}
-          deltaPositive={(delta ?? 0) >= 0}
+          delta={null}
           hint={
             typeof data?.yesterdayRevenue === 'number'
               ? `Gross ${formatInr(data?.todayRevenue ?? 0)} · Refunds ${formatInr(data?.todayRefundAmount ?? 0)} · Yesterday gross ${formatInr(data.yesterdayRevenue)}`

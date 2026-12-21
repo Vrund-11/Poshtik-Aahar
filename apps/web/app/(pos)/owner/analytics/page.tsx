@@ -89,7 +89,6 @@ export default function OwnerAnalyticsPage() {
 
   const topDishes = data?.topDishes || [];
   const maxDishCount = Math.max(...topDishes.map((d) => d.totalOrdered), 1);
-  const delta = data?.revenueDeltaPct;
 
   return (
     <div className="space-y-6">
@@ -110,8 +109,7 @@ export default function OwnerAnalyticsPage() {
           label="Today's Net Sales"
           value={formatInr(data?.todayNetRevenue ?? todayRevenue)}
           icon="payments"
-          delta={typeof delta === 'number' ? `${delta >= 0 ? '+' : ''}${delta}%` : null}
-          deltaPositive={(delta ?? 0) >= 0}
+          delta={null}
           hint={`Gross ${formatInr(todayRevenue)} · Refunds ${formatInr(data?.todayRefundAmount ?? 0)}`}
         />
         <StatCard
