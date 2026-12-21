@@ -494,6 +494,8 @@ model Order {
   taxAmount            Decimal     @db.Decimal(10, 2) @default(0)
   cgstAmount           Decimal     @db.Decimal(10, 2) @default(0)
   sgstAmount           Decimal     @db.Decimal(10, 2) @default(0)
+  serviceCharge        Decimal?    @db.Decimal(10, 2) // Booked prepaid charge; null on historical orders
+  roundOff             Decimal?    @db.Decimal(10, 2) // Booked prepaid rounding; null on historical orders
   totalAmount          Decimal     @db.Decimal(10, 2)
   tokenNumber          String?     // For takeaway only
   invoiceNumber        String?

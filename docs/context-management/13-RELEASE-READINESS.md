@@ -13,6 +13,7 @@ Updated 2026-12-21 for draft PR #2 on `codex/v2-release-hardening`. The previous
 - Isolated PostgreSQL API checks now cover active owner/manager tenant isolation for the payment review queue and counter takeaway paid pickup appearing in completed orders (1/1 each; disposable databases removed).
 - Focused Playwright browser checks pass 3/3 for bill load failure, UPI link removal after payment notification, and takeaway due/cancelled labels. These use mocked API responses and a local Next development server; they are not a full shift test.
 - The first remote GitHub Actions run for draft PR #2 passed all three jobs: `verify`, `postgres-regressions`, and `browser-ux` (head `bd731cac`). Recheck CI after later commits.
+- Prepaid checkout now stores immutable service charge and round-off values. The isolated PostgreSQL regression passed after tax and service settings changed post-capture, and blocked a historical order with missing snapshots. Five migrations applied with zero Prisma schema drift; the disposable database was removed. Backend/web builds and 37/37 unit tests passed locally.
 - `git diff --check` passed.
 
 ## Open release gates
@@ -23,7 +24,7 @@ Updated 2026-12-21 for draft PR #2 on `codex/v2-release-hardening`. The previous
 4. **Production-like environment:** select hosting and storage when needed, configure secrets, HTTPS, Redis, job scheduling, monitoring and off-host backups. Run the Linux backup/restore scripts and a timed restore on that host. Oracle remains deferred.
 5. **End-to-end acceptance:** rehearse an entire restaurant shift with QR, POS, KDS, bill, split payment, cancellations, printer, offline recovery, admin onboarding and day-end reports on real devices and slow Wi-Fi. Run a restaurant pilot before a paid launch.
 6. **Performance and security:** capture repeatable order/payment/reporting p95 latency, throughput, memory and error rates under representative load. Address dependency findings and any failures found in pilot. There is no valid V1 versus V2 latency comparison yet.
-7. **Historical prepaid totals:** when restaurant tax or service-charge settings change after a prepaid round, the current table settlement fails closed if its old total cannot be reconstructed exactly. Store the required immutable charge snapshot before treating that scenario as automatically settleable.
+7. **Historical prepaid orders:** newly created prepaid orders retain their booked service charge and round-off across later settings changes. Pre-migration orders have no snapshot and intentionally require explicit reconciliation before table close; do not fabricate a service charge from current settings.
 
 ## Release rule
 

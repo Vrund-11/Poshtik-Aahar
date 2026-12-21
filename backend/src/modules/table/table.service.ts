@@ -44,15 +44,22 @@ export function calculateTableBill(orders: BillOrder[], tax: Parameters<typeof c
       totals.paymentPending = true;
       continue;
     }
-    // Preserve the booked tax and total. Refuse to invent a historical service
-    // charge when the current configuration would produce impossible rounding.
+    // Captured rounds retain their booked charges even if restaurant tax settings change.
+    // Historical rounds without a snapshot require explicit reconciliation.
     const subtotal = Number(order.subtotal);
     const applied = Number(order.discountAmount);
     const cgst = Number(order.cgstAmount);
     const sgst = Number(order.sgstAmount);
-    const service = computeGstTotals(subtotal, tax, applied).serviceCharge;
-    const roundOff = Number((amount - subtotal + applied - cgst - sgst - service).toFixed(2));
-    if (Math.abs(roundOff) > 0.5) totals.paymentPending = true;
+    const service = order.serviceCharge === null ? NaN : Number(order.serviceCharge);
+    const roundOff = order.roundOff === null ? NaN : Number(order.roundOff);
+    const bookedTotal = subtotal - applied + service + cgst + sgst + roundOff;
+    if (![amount, subtotal, applied, cgst, sgst, service, roundOff].every(Number.isFinite) ||
+        service < 0 || applied < 0 || Math.abs(roundOff) > 0.5 ||
+        Number(bookedTotal.toFixed(2)) !== amount ||
+        Number((cgst + sgst).toFixed(2)) !== Number(order.taxAmount)) {
+      totals.paymentPending = true;
+      continue;
+    }
     totals.subtotal += subtotal;
     totals.discountAmount += applied;
     totals.serviceCharge += service;

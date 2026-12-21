@@ -84,6 +84,31 @@ test('pending drafts block close, captured rounds credit once and late captures 
   assert.equal(split.length, 2);
   assert.equal(split.reduce((n, row) => n + Number(row.amount), 0), 315);
 
+  await db.taxConfig.create({ data: {
+    restaurantId, cgstPercent: 2.5, sgstPercent: 2.5, serviceChargePercent: 10,
+  } });
+  const changedTax = await fixture();
+  await changedTax.capture();
+  const booked = await db.order.findUniqueOrThrow({ where: { id: changedTax.order.orderId } });
+  assert.equal(Number(booked.serviceCharge), 10);
+  assert.equal(Number(booked.roundOff), 0.5);
+  assert.equal(Number(booked.totalAmount), 116);
+  await db.taxConfig.update({ where: { restaurantId }, data: {
+    cgstPercent: 0, sgstPercent: 0, serviceChargePercent: 0,
+  } });
+  const historicalPreview = await changedTax.preview();
+  assert.equal(historicalPreview.paymentPending, false);
+  assert.equal(historicalPreview.prepaidAmount, 116);
+  assert.equal(historicalPreview.serviceCharge, 10);
+  assert.equal(historicalPreview.roundOff, 0.5);
+  assert.equal(historicalPreview.amountDue, 0);
+  await db.order.update({ where: { id: changedTax.order.orderId }, data: { serviceCharge: null, roundOff: null } });
+  assert.equal((await changedTax.preview()).paymentPending, true);
+  await assert.rejects(changedTax.close(), /pending gateway/);
+  await db.order.update({ where: { id: changedTax.order.orderId }, data: { serviceCharge: 10, roundOff: 0.5 } });
+  assert.equal((await changedTax.close()).grandTotal, 116);
+  await db.taxConfig.delete({ where: { restaurantId } });
+
   const race = await fixture();
   const [captureResult, closeResult] = await Promise.allSettled([race.capture(), race.close()]);
   assert.equal(captureResult.status, 'fulfilled');

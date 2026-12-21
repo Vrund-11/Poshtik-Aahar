@@ -232,7 +232,7 @@ export class PaymentService {
     });
 
     const taxConfig = await OrderRepository.findTaxConfig(restaurantId);
-    const { discountAmount, cgstAmount, sgstAmount, taxAmount, grandTotal } = computeGstTotals(
+    const { discountAmount, serviceCharge, cgstAmount, sgstAmount, taxAmount, roundOff, grandTotal } = computeGstTotals(
       subtotal,
       taxConfig,
       rewardEval.discountAmount
@@ -283,6 +283,8 @@ export class PaymentService {
           taxAmount,
           cgstAmount,
           sgstAmount,
+          serviceCharge,
+          roundOff,
           totalAmount: grandTotal,
           notes: body.notes,
           items: { create: orderItemsData },
