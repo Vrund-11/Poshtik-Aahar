@@ -12,13 +12,13 @@ Updated 2026-12-21 for draft PR #2 on `codex/v2-release-hardening`. The previous
 - Clean Linux Docker `npm ci` installed both Linux native esbuild and Next SWC packages after lock repair. CI YAML parses with Prettier. Production dependency audit has 0 high/critical and 4 moderate findings.
 - Isolated PostgreSQL API checks now cover active owner/manager tenant isolation for the payment review queue and counter takeaway paid pickup appearing in completed orders (1/1 each; disposable databases removed).
 - Focused Playwright browser checks pass 3/3 for bill load failure, UPI link removal after payment notification, and takeaway due/cancelled labels. These use mocked API responses and a local Next development server; they are not a full shift test.
-- The first remote GitHub Actions run for draft PR #2 passed all three jobs: `verify`, `postgres-regressions`, and `browser-ux` (head `bd731cac`). Recheck CI after later commits.
+- GitHub Actions run `50802901713` passed all three jobs (`verify`, `postgres-regressions`, `browser-ux`) on prepaid snapshot head `05aa353`.
 - Prepaid checkout now stores immutable service charge and round-off values. The isolated PostgreSQL regression passed after tax and service settings changed post-capture, and blocked a historical order with missing snapshots. Five migrations applied with zero Prisma schema drift; the disposable database was removed. Backend/web builds and 37/37 unit tests passed locally.
 - `git diff --check` passed.
 
 ## Open release gates
 
-1. **PR review and final CI:** draft PR #2 is open and mergeable. All three GitHub CI jobs passed on its first pushed head. Recheck the final head after any changes, review the full diff and keep the PR draft until the release gates below are closed.
+1. **PR review and final CI:** draft PR #2 is open and mergeable. All three GitHub CI jobs passed on prepaid snapshot head `05aa353`; recheck after later commits. Review the full diff and keep the PR draft until the release gates below are closed.
 2. **Payment operations:** the owner review queue lists `PaymentAttempt.REVIEW` items with tenant isolation, but it has no audited resolution action yet. Add an audit trail for refund, capture verification or no-capture closure. Test the recovery against real Razorpay **test** credentials; mock transport cannot prove provider behavior. Live keys and real money remain disabled.
 3. **Refund handling:** implement and test the agreed refund workflow before claiming automated refunds. Current policy is manual restaurant handling; see `11-REFUNDS-AND-RECONCILIATION.md`.
 4. **Production-like environment:** select hosting and storage when needed, configure secrets, HTTPS, Redis, job scheduling, monitoring and off-host backups. Run the Linux backup/restore scripts and a timed restore on that host. Oracle remains deferred.

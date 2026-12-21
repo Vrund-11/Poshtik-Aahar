@@ -1,6 +1,6 @@
 # PostiKK Aaharr — Shared Agent Context (`chitchat-context.md`)
 
-> 2026-12-21 prepaid snapshot continuation: Order now saves booked service charge and round-off before payment creation. Captured table bills use and validate those saved figures after tax settings change; legacy orders without snapshots fail closed for reconciliation. Isolated PostgreSQL regression, 37 units, backend/web builds, five migrations and zero schema drift passed; disposable database removed. Graphify refreshed. Draft PR #2 remains open; release gates in ledger remain.
+> 2026-12-21 prepaid snapshot continuation: Order now saves booked service charge and round-off before payment creation. Captured table bills use and validate those saved figures after tax settings change; legacy orders without snapshots fail closed for reconciliation. Isolated PostgreSQL regression, 37 units, backend/web builds, five migrations and zero schema drift passed; disposable database removed. Graphify refreshed. GitHub Actions run `50802901713` passed all three jobs on `05aa353`. Draft PR #2 remains open; release gates in ledger remain.
 
 > 2026-12-21 Git/GitHub continuation: Foodmart work is saved on `codex/v2-release-hardening` in separate staged V2 and hardening commits, merged with current main, and published as private draft PR #2. First remote GitHub Actions run passed verify, PostgreSQL regressions and browser UX. The PR remains draft; sandbox payments, audited refund/review resolution, production restore and pilot are still open. See release ledger.
 
