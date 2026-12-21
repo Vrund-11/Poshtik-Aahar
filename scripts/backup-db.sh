@@ -10,6 +10,19 @@ RETENTION_DAYS="${RETENTION_DAYS:-14}"
 TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 OUT_FILE="${BACKUP_DIR}/postikk_aaharr_${TIMESTAMP}.sql.gz"
 
+server_version="$(psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -Atqc 'SHOW server_version_num')"
+client_version="$(pg_dump --version)"
+if [[ ! "${server_version}" =~ ^[0-9]+$ ]] || [[ ! "${client_version}" =~ ([0-9]+)\.[0-9]+ ]]; then
+  echo "[backup] Could not determine PostgreSQL client/server versions" >&2
+  exit 1
+fi
+client_major="${BASH_REMATCH[1]}"
+server_major="$((server_version / 10000))"
+if [[ "${client_major}" != "${server_major}" ]]; then
+  echo "[backup] pg_dump major ${client_major} must match server major ${server_major}" >&2
+  exit 1
+fi
+
 mkdir -p "${BACKUP_DIR}"
 umask 077
 

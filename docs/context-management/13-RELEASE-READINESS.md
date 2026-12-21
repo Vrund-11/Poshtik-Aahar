@@ -15,7 +15,7 @@ Updated 2026-12-21 for draft PR #2 on `codex/v2-release-hardening`. The previous
 - GitHub Actions run `50802901713` passed all three jobs (`verify`, `postgres-regressions`, `browser-ux`) on prepaid snapshot head `05aa353`.
 - Prepaid checkout now stores immutable service charge and round-off values. The isolated PostgreSQL regression passed after tax and service settings changed post-capture, and blocked a historical order with missing snapshots. Five migrations applied with zero Prisma schema drift; the disposable database was removed. Backend/web builds and 37/37 unit tests passed locally.
 - Payment review now retains distinct late/conflicting capture observations and owner-initiated provider check evidence. Isolated PostgreSQL tests passed for tenant/role access, provider mismatch/failure, duplicate checks and duplicate/conflicting captures; three disposable databases were removed. Review checking never settles or refunds an order.
-- Backup/restore scripts now use a portable checksum and reject missing/corrupt checksums and nonempty restore targets. The Linux disposable restore drill is wired into CI, pending its first remote run.
+- Backup/restore scripts now use a portable checksum and reject missing/corrupt checksums and nonempty restore targets. The Linux disposable restore drill runs in CI with a PostgreSQL 16 client and server; verify its latest result on draft PR #2.
 - `git diff --check` passed.
 
 ## Open release gates
