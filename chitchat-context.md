@@ -1,5 +1,7 @@
 # PostiKK Aaharr — Shared Agent Context (`chitchat-context.md`)
 
+> 2026-12-21 Git/GitHub continuation: Foodmart work is saved on `codex/v2-release-hardening` in separate staged V2 and hardening commits, merged with current main, and published as private draft PR #2. First remote GitHub Actions run passed verify, PostgreSQL regressions and browser UX. The PR remains draft; sandbox payments, audited refund/review resolution, production restore and pilot are still open. See release ledger.
+
 > 2026-12-21 acceptance continuation: payment-review tenant/role regression and takeaway counter pickup regression passed on isolated PostgreSQL (1/1 each, both DBs removed). Focused browser bill/UPI/tracking checks passed 3/3 with mocked API; GitHub CI jobs now include them. Backend build, YAML parse and diff check passed. Remote CI, full shift, Razorpay sandbox, audited refund/review resolution and deployment remain release gates. See handoff and release ledger.
 
 > 2026-12-21 Foodmart UX continuation: tenant-scoped owner payment review queue, takeaway tender/pickup flow, guest bill failure/polling/UPI state, and manager settlement guard improvements are in the checkout. Backend/web builds (63 routes), unit 37/37 and diff check pass. Browser acceptance, real Razorpay sandbox, refund operation, deployment and pilot remain open. Existing staged edits preserved; see active handoff.
