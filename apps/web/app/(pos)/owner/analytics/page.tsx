@@ -8,6 +8,9 @@ import { Button, EmptyState, PageHeader, StatCard, formatInr } from '@/component
 interface AnalyticsData {
   todayOrderCount: number;
   todayRevenue: number;
+  todayRefundAmount?: number;
+  todayExceptionRefundAmount?: number;
+  todayNetRevenue?: number;
   yesterdayRevenue?: number;
   revenueDeltaPct?: number | null;
   totalUniqueCustomers: number;
@@ -46,6 +49,8 @@ interface AnalyticsData {
     date: string;
     label: string;
     revenue: number;
+    refundAmount?: number;
+    netRevenue?: number;
     orders: number;
   }>;
 }
@@ -102,12 +107,12 @@ export default function OwnerAnalyticsPage() {
       {/* Metric Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
-          label="Today's Revenue"
-          value={formatInr(todayRevenue)}
+          label="Today's Net Sales"
+          value={formatInr(data?.todayNetRevenue ?? todayRevenue)}
           icon="payments"
           delta={typeof delta === 'number' ? `${delta >= 0 ? '+' : ''}${delta}%` : null}
           deltaPositive={(delta ?? 0) >= 0}
-          hint="Vs yesterday same window"
+          hint={`Gross ${formatInr(todayRevenue)} · Refunds ${formatInr(data?.todayRefundAmount ?? 0)}`}
         />
         <StatCard
           label="7-Day Revenue"
@@ -179,7 +184,7 @@ export default function OwnerAnalyticsPage() {
               </h2>
               <p className="text-xs text-[#7C665B]">
                 {chartView === 'Weekly'
-                  ? 'Daily revenue totals across the rolling 7-day window'
+                  ? 'Daily gross sales; hover for refunds and net sales'
                   : 'Hourly ticket frequency from today’s orders'}
               </p>
             </div>
@@ -211,7 +216,7 @@ export default function OwnerAnalyticsPage() {
                   return (
                     <div key={day.date} className="flex-1 h-full flex flex-col justify-end items-center group relative">
                       <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity absolute -top-7 bg-[#1F1B10] text-white text-[10px] font-semibold px-2 py-0.5 rounded whitespace-nowrap tabular-nums z-10">
-                        ₹{Math.round(day.revenue)} · {day.orders} ord
+                        Gross ₹{Math.round(day.revenue)} · Refunds ₹{Math.round(day.refundAmount ?? 0)} · Net ₹{Math.round(day.netRevenue ?? day.revenue)} · {day.orders} orders
                       </span>
                       <div
                         style={{ height: `${pct}%` }}

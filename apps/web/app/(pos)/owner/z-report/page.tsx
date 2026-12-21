@@ -88,7 +88,10 @@ export default function ZReportPage() {
                 const rows = [
                   ['Metric', 'Value'],
                   ['Date', report.date],
-                  ['Total Revenue (INR)', report.totalRevenue],
+                  ['Gross Sales (INR)', report.totalRevenue],
+                   ['Processed Refunds (INR)', report.refundAmount || 0],
+                   ['Late Capture Refunds (INR)', report.lateCaptureRefundAmount || 0],
+                   ['Net Sales (INR)', report.netRevenue ?? report.totalRevenue],
                   ['Dine-In Revenue (INR)', report.dineInRevenue],
                   ['Takeaway Revenue (INR)', report.takeawayRevenue],
                   ['Cash (INR)', report.paymentBreakdown?.CASH || 0],
@@ -142,8 +145,9 @@ export default function ZReportPage() {
               <h3 className="font-display-md text-2xl text-primary">{report.date}</h3>
             </div>
             <div className="text-right">
-              <p className="text-xs text-on-surface-variant uppercase font-bold">Total Revenue</p>
-              <h3 className="font-display-md text-3xl text-secondary">₹{Number(report.totalRevenue).toLocaleString('en-IN')}</h3>
+              <p className="text-xs text-on-surface-variant uppercase font-bold">Net Sales</p>
+              <h3 className="font-display-md text-3xl text-secondary">₹{Number(report.netRevenue ?? report.totalRevenue).toLocaleString('en-IN')}</h3>
+               <p className="text-xs text-on-surface-variant">Gross ₹{Number(report.totalRevenue || 0).toFixed(2)} · Refunds ₹{Number(report.refundAmount || 0).toFixed(2)}</p>
             </div>
           </div>
 

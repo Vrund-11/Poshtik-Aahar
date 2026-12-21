@@ -9,6 +9,9 @@ import { Badge, Button, EmptyState, PageHeader, StatCard, formatInr } from '@/co
 interface AnalyticsData {
   todayOrderCount: number;
   todayRevenue: number;
+  todayRefundAmount?: number;
+  todayExceptionRefundAmount?: number;
+  todayNetRevenue?: number;
   yesterdayRevenue?: number;
   revenueDeltaPct?: number | null;
   totalUniqueCustomers: number;
@@ -181,15 +184,15 @@ export default function OwnerDashboard() {
       {/* Real DB KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
-          label="Today's Revenue"
-          value={formatInr(data?.todayRevenue || 0)}
+          label="Today's Net Sales"
+          value={formatInr(data?.todayNetRevenue ?? data?.todayRevenue ?? 0)}
           icon="payments"
           delta={deltaText}
           deltaPositive={(delta ?? 0) >= 0}
           hint={
             typeof data?.yesterdayRevenue === 'number'
-              ? `Yesterday: ${formatInr(data.yesterdayRevenue)}`
-              : 'Settled & active orders today'
+              ? `Gross ${formatInr(data?.todayRevenue ?? 0)} · Refunds ${formatInr(data?.todayRefundAmount ?? 0)} · Yesterday gross ${formatInr(data.yesterdayRevenue)}`
+              : `Gross ${formatInr(data?.todayRevenue ?? 0)} · Refunds ${formatInr(data?.todayRefundAmount ?? 0)}`
           }
         />
 

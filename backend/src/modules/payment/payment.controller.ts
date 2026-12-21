@@ -7,6 +7,7 @@ import { rateLimit, getClientIp } from '../../middleware/rateLimit';
 import { TokenPayload } from '../../lib/jwt';
 import { PaymentService } from './payment.service';
 import { checkPaymentReview } from './payment-review.service';
+import { PaymentRefundService } from './payment-refund.service';
 
 const paymentRouter = new Hono();
 
@@ -150,13 +151,81 @@ paymentRouter.post('/review/:receipt/check', authMiddleware(),
   }
 );
 
+function presentRefund<T extends { requestBody: string; idempotencyKey: string }>(row: T) {
+  const { requestBody: _body, idempotencyKey: _key, ...publicRow } = row;
+  return publicRow;
+}
+
+const refundRequestSchema = z.object({
+  requestId: z.string().uuid(), orderId: z.string().min(1),
+  paymentId: z.string().regex(/^pay_[A-Za-z0-9]+$/),
+  amountPaise: z.number().int().positive(), reason: z.string().trim().min(10).max(500),
+});
+
+paymentRouter.get('/refunds', authMiddleware(), async c => {
+  const user = c.get('user') as TokenPayload;
+  const staff = await db.staff.findUnique({ where: { id: user.userId },
+    select: { restaurantId: true, role: true, isActive: true } });
+  if (!staff?.isActive || !['OWNER', 'MANAGER'].includes(staff.role)) {
+    return c.json({ success: false, message: 'Forbidden' }, 403);
+  }
+  const refunds = await db.paymentRefund.findMany({
+    where: { restaurantId: staff.restaurantId },
+    include: { events: { orderBy: { createdAt: 'desc' }, take: 20 } },
+    orderBy: { createdAt: 'desc' }, take: 100,
+  });
+  return c.json({ success: true, data: refunds.map(presentRefund) });
+});
+
+paymentRouter.post('/refunds', authMiddleware(),
+  rateLimit({ keyPrefix: 'refund_request', windowSec: 60, max: 5,
+    keyFn: c => (c.get('user') as TokenPayload).userId }),
+  zValidator('json', refundRequestSchema), async c => {
+    const user = c.get('user') as TokenPayload;
+    const staff = await db.staff.findUnique({ where: { id: user.userId },
+      select: { restaurantId: true, role: true, isActive: true } });
+    if (!staff?.isActive || staff.role !== 'OWNER') {
+      return c.json({ success: false, message: 'Forbidden' }, 403);
+    }
+    try {
+      const data = await PaymentRefundService.request({
+        ...c.req.valid('json'), restaurantId: staff.restaurantId, actorId: user.userId,
+      });
+      return c.json({ success: true, data: presentRefund(data) });
+    } catch (err: any) {
+      return c.json({ success: false, message: err?.message || 'Refund request failed' }, 409);
+    }
+  }
+);
+
+paymentRouter.post('/refunds/:id/retry', authMiddleware(),
+  rateLimit({ keyPrefix: 'refund_retry', windowSec: 60, max: 5,
+    keyFn: c => (c.get('user') as TokenPayload).userId }), async c => {
+    const user = c.get('user') as TokenPayload;
+    const staff = await db.staff.findUnique({ where: { id: user.userId },
+      select: { restaurantId: true, role: true, isActive: true } });
+    if (!staff?.isActive || staff.role !== 'OWNER') {
+      return c.json({ success: false, message: 'Forbidden' }, 403);
+    }
+    try {
+      const data = await PaymentRefundService.retry(staff.restaurantId, user.userId, c.req.param('id'));
+      return c.json({ success: true, data: presentRefund(data) });
+    } catch (err: any) {
+      return c.json({ success: false, message: err?.message || 'Refund retry failed' }, 409);
+    }
+  }
+);
+
 // Primary per-restaurant Razorpay webhook route
 paymentRouter.post('/razorpay/webhook/:restaurantId', async (c) => {
   const restaurantId = c.req.param('restaurantId');
   const rawBody = await c.req.text();
   const signature = c.req.header('x-razorpay-signature') || '';
   try {
-    const data = await PaymentService.handleWebhook(rawBody, signature, restaurantId);
+    const eventType = JSON.parse(rawBody)?.event;
+    const data = typeof eventType === 'string' && eventType.startsWith('refund.')
+      ? await PaymentRefundService.handleSignedWebhook(rawBody, signature, restaurantId)
+      : await PaymentService.handleWebhook(rawBody, signature, restaurantId);
     return c.json({ success: true, data });
   } catch (err: any) {
     return c.json({ success: false, message: err.message }, 400);

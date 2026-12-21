@@ -26,6 +26,7 @@ import { ownerRouter } from './modules/owner/owner.controller';
 import { billingRouter } from './modules/billing/billing.controller';
 import { paymentRouter } from './modules/payment/payment.controller';
 import { PaymentService } from './modules/payment/payment.service';
+import { PaymentRefundService } from './modules/payment/payment-refund.service';
 import { startInventoryOperationWorker } from './modules/inventory/inventory-operations';
 import { offerRouter } from './modules/offer/offer.controller';
 import { crmRouter } from './modules/crm/crm.controller';
@@ -199,6 +200,9 @@ if (env.NODE_ENV !== 'test') {
   startInventoryOperationWorker();
   const cleanupTimer = setInterval(() => {
     PaymentService.cleanupAbandonedPrepaidOrders(30).catch(() => {});
+    PaymentRefundService.reconcilePending().catch(error =>
+      console.warn('[payments] Refund reconciliation failed', error)
+    );
   }, 10 * 60 * 1000);
   cleanupTimer.unref?.();
 }

@@ -25,6 +25,7 @@ import { authMiddleware } from '../../middleware/auth';
 import { rbacMiddleware } from '../../middleware/rbac';
 import { rateLimit } from '../../middleware/rateLimit';
 import { getIstDayRange, getIstWindowStart } from '../../lib/dateIst';
+import { refundHasRecognizedSale, refundIsLateCapture, refundSaleOrderSelect } from '../table/table.repository';
 import { hashPassword } from '../../lib/password';
 import { env } from '../../config/env';
 import { redis } from '../../config/redis';
@@ -1469,7 +1470,7 @@ router.get('/analytics', async (c) => {
   const thirtyDaysStart = getIstWindowStart(29);
 
   // Batch 1 (2 queries instead of 8): single 30d order scan + single SQL rollup for counts
-  const [thirtyDayOrdersAll, summaryRows, settledRevenueRows] = await Promise.all([
+  const [thirtyDayOrdersAll, summaryRows, settledRevenueRows, processedRefunds] = await Promise.all([
     db.order.findMany({
       where: {
         restaurantId,
@@ -1525,6 +1526,11 @@ router.get('/analytics', async (c) => {
         AND p."confirmedAt" >= ${thirtyDaysStart}
         AND p."confirmedAt" <= ${todayEnd}
     `,
+    db.paymentRefund.findMany({
+      where: { restaurantId, state: 'PROCESSED', processedAt: { gte: thirtyDaysStart, lte: todayEnd } },
+      select: { amountPaise: true, paymentId: true, processedAt: true,
+        order: { select: refundSaleOrderSelect } },
+    }),
   ]);
 
   // Batch 2 (3 queries): item sales aggregate, menu catalog, 30d dish complaints
@@ -1597,6 +1603,17 @@ router.get('/analytics', async (c) => {
   );
   const todayRevenue = todaySettlements.reduce((sum, row) => sum + Number(row.amount), 0);
   const yesterdayRevenue = yesterdaySettlements.reduce((sum, row) => sum + Number(row.amount), 0);
+  const refundTotals = (rows: typeof processedRefunds) => ({
+    amount: rows.reduce((sum, row) => sum + row.amountPaise, 0) / 100,
+    exception: rows.filter(row => !refundHasRecognizedSale(row.paymentId, row.order))
+      .reduce((sum, row) => sum + row.amountPaise, 0) / 100,
+    lateCapture: rows.filter(row => refundIsLateCapture(row.paymentId, row.order))
+      .reduce((sum, row) => sum + row.amountPaise, 0) / 100,
+  });
+  const todayRefunds = refundTotals(processedRefunds.filter(row =>
+    row.processedAt && row.processedAt >= todayStart && row.processedAt <= todayEnd));
+  const yesterdayRefunds = refundTotals(processedRefunds.filter(row =>
+    row.processedAt && row.processedAt >= yesterdayStart && row.processedAt <= yesterdayEnd));
   const revenueDeltaPct =
     yesterdayRevenue > 0
       ? Math.round(((todayRevenue - yesterdayRevenue) / yesterdayRevenue) * 1000) / 10
@@ -1619,7 +1636,7 @@ router.get('/analytics', async (c) => {
     .sort((a, b) => b.count - a.count)
     .slice(0, 3);
 
-  const weeklyRevenueByDay: Array<{ date: string; label: string; revenue: number; orders: number }> = [];
+  const weeklyRevenueByDay: Array<{ date: string; label: string; revenue: number; refundAmount: number; exceptionRefundAmount: number; lateCaptureRefundAmount: number; netRevenue: number; orders: number }> = [];
   for (let i = 6; i >= 0; i--) {
     const dIst = toIstDate(new Date(todayStart));
     dIst.setUTCDate(dIst.getUTCDate() - i);
@@ -1628,10 +1645,17 @@ router.get('/analytics', async (c) => {
     const daySettlements = settledRevenueRows.filter(
       (row) => toIstDate(new Date(row.settled_at)).toISOString().slice(0, 10) === key
     );
+    const gross = Math.round(daySettlements.reduce((s, row) => s + Number(row.amount), 0) * 100) / 100;
+    const dayRefunds = refundTotals(processedRefunds.filter(row =>
+      row.processedAt && toIstDate(row.processedAt).toISOString().slice(0, 10) === key));
     weeklyRevenueByDay.push({
       date: key,
       label: dIst.toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' }),
-      revenue: Math.round(daySettlements.reduce((s, row) => s + Number(row.amount), 0) * 100) / 100,
+      revenue: gross,
+      refundAmount: dayRefunds.amount,
+      exceptionRefundAmount: dayRefunds.exception,
+      lateCaptureRefundAmount: dayRefunds.lateCapture,
+      netRevenue: Math.round((gross - dayRefunds.amount) * 100) / 100,
       orders: dayOrders.length,
     });
   }
@@ -1756,8 +1780,16 @@ router.get('/analytics', async (c) => {
 
   const analyticsPayload = {
     todayOrderCount,
-    todayRevenue: Math.round(todayRevenue * 100) / 100,
+    todayRevenue: Math.round(todayRevenue * 100) / 100, // Existing gross field
+    todayRefundAmount: todayRefunds.amount,
+    todayExceptionRefundAmount: todayRefunds.exception,
+    todayLateCaptureRefundAmount: todayRefunds.lateCapture,
+    todayNetRevenue: Math.round((todayRevenue - todayRefunds.amount) * 100) / 100,
     yesterdayRevenue: Math.round(yesterdayRevenue * 100) / 100,
+    yesterdayRefundAmount: yesterdayRefunds.amount,
+    yesterdayExceptionRefundAmount: yesterdayRefunds.exception,
+    yesterdayLateCaptureRefundAmount: yesterdayRefunds.lateCapture,
+    yesterdayNetRevenue: Math.round((yesterdayRevenue - yesterdayRefunds.amount) * 100) / 100,
     revenueDeltaPct,
     totalUniqueCustomers: uniqueCustomersCount,
     repeatCustomerPct,

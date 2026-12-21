@@ -514,6 +514,7 @@ model Order {
   items        OrderItem[]
   payment      Payment?
   paymentAttempt PaymentAttempt?
+  refunds      PaymentRefund[]
 
   @@index([restaurantId, createdAt])
   @@index([sessionId, status])
@@ -1126,4 +1127,48 @@ model PaymentReviewEvent {
   @@index([restaurantId, createdAt])
   @@index([orderId, createdAt])
   @@map("payment_review_events")
+}
+
+// A refund is a separate financial event. The captured order and its invoice remain intact.
+model PaymentRefund {
+  id               String               @id @default(cuid())
+  restaurantId     String
+  orderId          String
+  paymentId        String
+  amountPaise      Int
+  idempotencyKey   String               @unique
+  requestBody      String               @db.Text // Exact serialized provider payload for idempotent retry
+  providerRefundId String?              @unique
+  state            String
+  reason           String
+  requestedById    String
+  errorCode        String?
+  processedAt      DateTime?            @db.Timestamptz(3) // First verified processing time
+  leaseUntil       DateTime?            @db.Timestamptz(3) // Crash-recoverable provider retry claim
+  createdAt        DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime             @updatedAt @db.Timestamptz(3)
+  order            Order                @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  events           PaymentRefundEvent[]
+
+  @@index([restaurantId, state, createdAt])
+  @@index([orderId, state])
+  @@index([paymentId, state])
+  @@map("payment_refunds")
+}
+
+// Application transitions and provider evidence are recorded as separate events.
+model PaymentRefundEvent {
+  id               String        @id @default(cuid())
+  refundId         String
+  eventType        String
+  providerRefundId String?
+  providerStatus   String?
+  actorId          String?
+  reason           String?
+  evidence         Json?
+  createdAt        DateTime      @default(now()) @db.Timestamptz(3)
+  refund           PaymentRefund @relation(fields: [refundId], references: [id], onDelete: Restrict)
+
+  @@index([refundId, createdAt])
+  @@map("payment_refund_events")
 }

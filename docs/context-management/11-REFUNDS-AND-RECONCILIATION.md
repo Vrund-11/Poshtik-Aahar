@@ -2,7 +2,9 @@
 
 ## Current capability
 
-Foodmart has no automated food-order refund endpoint, provider refund call, refund state, or refund ledger. Diner food payments go directly to the restaurant's own payment account. Staff must contact that restaurant for cancellation or refund requests and the restaurant must process any approved refund through its payment provider or accounting process. Foodmart must not claim it has initiated a refund based on a local status change.
+Foodmart has a test-gated, owner-only food-order refund workflow. `ENABLE_TEST_REFUNDS` defaults to false; submission requires a restaurant `rzp_test_` merchant key. The owner can request a partial or full refund against a provider-confirmed capture, read the tenant-scoped ledger, and retry reconciliation. A durable request with the exact provider body and idempotency key is saved before the Razorpay POST. Unknown and pending outcomes reserve the refundable balance; a timeout is never presented as processed. The provider refund ID, state transitions and signed restaurant webhook outcomes are recorded as audit events. Diner payments still go directly to the restaurant's own Razorpay account.
+
+This implementation is verified with a synthetic provider and isolated PostgreSQL tests. It has not been verified with a real Razorpay test account. Leave the flag off until that test passes. The API is an operator tool; there is no complete owner refund request screen or customer notification yet. Owner analytics and Z-report show gross sales, processed refunds and net sales separately; the Excel workbook includes a processed refund ledger. Refunds do not silently rewrite the original order, payment, stock, loyalty, invoice or GST. A late capture without a recognized sale appears as an exception refund in reporting.
 
 SaaS subscription refunds are also not automated by the current backend. Support policy language describing review or handling is not evidence of a refund API or provider operation.
 
@@ -10,15 +12,10 @@ SaaS subscription refunds are also not automated by the current backend. Support
 
 For every paid order, compare provider payment/capture IDs and captured amount with the Foodmart order, payment, invoice and settlement. Record any refund in provider records and reconcile its amount and provider refund ID against the original payment. Do not silently change an order from paid to failed or cancelled after a capture. Late captures, partial refunds and duplicate webhook deliveries require explicit exception handling and an auditable outcome.
 
-## Future implementation gate
+## Activation and remaining work
 
-Before enabling automated refunds, define and test:
-
-- Which restaurant roles may request and approve a refund, including tenant scoping and audit identity.
-- Full and partial refunds, repeated attempts, cumulative refund cap, provider idempotency and timeout reconciliation.
-- Whether and how refunds affect stock, loyalty points/reward codes, invoices, GST, reports and settlement. These are separate business events and must not be guessed.
-- Durable refund records linked to the original payment and provider refund ID, with pending, succeeded, failed and unknown states.
-- Signed webhook and provider lookup behavior, retries and manual exception review.
-- Customer confirmation and refund timing wording, reviewed against actual provider behavior.
-
-Do not expose a refund action until the provider operation, durable ledger, reconciliation, authorization and regression suite are complete.
+- Run real Razorpay **test** key checks for partial and full refunds, duplicate requests, timeout retry, provider `409` in-flight response, `refund.created`, `refund.processed` and `refund.failed` webhooks, and receipt lookup. Synthetic transport cannot establish exact provider behavior.
+- Build an owner review screen that shows the captured payment, remaining refundable balance, existing refunds, reason, and a deliberate confirm step. Add customer confirmation and refund timing text after the real provider test.
+- Reconcile any terminal-state conflict event or prolonged UNKNOWN state manually against the provider; never infer success from a local timeout. A definite provider rejection currently remains UNKNOWN conservatively until reconciliation.
+- Decide the business policy for loyalty reversal, stock, invoice/credit-note and GST adjustment with an accountant and a pilot restaurant. The current refund does not mutate these records.
+- Complete full-shift acceptance, off-host recovery, security and performance gates in `13-RELEASE-READINESS.md` before production activation.

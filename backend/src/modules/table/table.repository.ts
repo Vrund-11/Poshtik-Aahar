@@ -1,6 +1,32 @@
 import { db } from '@foodmart/database';
 import { formatInvoiceNumber } from '../../lib/invoice';
 
+export const refundSaleOrderSelect = {
+  status: true, type: true, gatewayPaymentId: true, paymentStatus: true,
+  payment: { select: { status: true } },
+  session: { select: { status: true, payment: { select: { status: true } } } },
+} as const;
+
+type RefundSaleOrder = {
+  status: string; type: string; gatewayPaymentId: string | null; paymentStatus: string;
+  payment: { status: string } | null;
+  session: { status: string; payment: { status: string } | null } | null;
+};
+
+export function refundHasRecognizedSale(paymentId: string, order: RefundSaleOrder) {
+  const confirmedCapture = order.gatewayPaymentId === paymentId &&
+    order.paymentStatus === 'CONFIRMED' && order.payment?.status === 'CONFIRMED';
+  if (!confirmedCapture || order.status === 'CANCELLED') return false;
+  return order.type === 'TAKEAWAY' ||
+    (order.type === 'DINE_IN' && order.session?.status === 'CLOSED' &&
+      order.session.payment?.status === 'CONFIRMED');
+}
+
+export function refundIsLateCapture(paymentId: string, order: RefundSaleOrder) {
+  return order.gatewayPaymentId !== paymentId || order.paymentStatus !== 'CONFIRMED' ||
+    order.payment?.status !== 'CONFIRMED';
+}
+
 export class TableRepository {
   static async findSessionByIdempotencyKey(key: string) {
     return db.tableSession.findUnique({
@@ -617,7 +643,7 @@ export class TableRepository {
   }
 
   static async getDailyZReport(restaurantId: string, startDate: Date, endDate: Date) {
-    const [closedSessions, takeawayOrders, allOrders] = await Promise.all([
+    const [closedSessions, takeawayOrders, allOrders, processedRefunds] = await Promise.all([
       db.tableSession.findMany({
         where: {
           status: 'CLOSED',
@@ -643,6 +669,10 @@ export class TableRepository {
           restaurantId,
           createdAt: { gte: startDate, lte: endDate },
         },
+      }),
+      db.paymentRefund.findMany({
+        where: { restaurantId, state: 'PROCESSED', processedAt: { gte: startDate, lte: endDate } },
+        select: { amountPaise: true, paymentId: true, order: { select: refundSaleOrderSelect } },
       }),
     ]);
 
@@ -685,12 +715,23 @@ export class TableRepository {
       }
     }
 
+    const refundAmount = processedRefunds.reduce((sum, row) => sum + row.amountPaise, 0) / 100;
+    const exceptionRefundAmount = processedRefunds.filter(row =>
+      !refundHasRecognizedSale(row.paymentId, row.order)
+    ).reduce((sum, row) => sum + row.amountPaise, 0) / 100;
+    const lateCaptureRefundAmount = processedRefunds.filter(row =>
+      refundIsLateCapture(row.paymentId, row.order)
+    ).reduce((sum, row) => sum + row.amountPaise, 0) / 100;
     const activeOrdersCount = allOrders.filter((o) => o.status !== 'CANCELLED').length;
     const voidedOrdersCount = allOrders.filter((o) => o.status === 'CANCELLED').length;
 
     return {
       date: new Date(startDate.getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10),
-      totalRevenue: Number((dineInRevenue + takeawayRevenue).toFixed(2)),
+      totalRevenue: Number((dineInRevenue + takeawayRevenue).toFixed(2)), // Gross settled sales
+      refundAmount: Number(refundAmount.toFixed(2)),
+      exceptionRefundAmount: Number(exceptionRefundAmount.toFixed(2)),
+      lateCaptureRefundAmount: Number(lateCaptureRefundAmount.toFixed(2)),
+      netRevenue: Number((dineInRevenue + takeawayRevenue - refundAmount).toFixed(2)),
       dineInRevenue: Number(dineInRevenue.toFixed(2)),
       takeawayRevenue: Number(takeawayRevenue.toFixed(2)),
       paymentBreakdown: {

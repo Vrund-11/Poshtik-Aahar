@@ -108,6 +108,7 @@ jobs:
             "foodmart_order_pending_gate_20261216:backend/src/tests/order-pending-gate-api.ts:test"
             "foodmart_takeaway_gate_ci:backend/src/tests/takeaway-gate-api.ts:test"
             "foodmart_payment_review_ci:backend/src/tests/payment-review-api.ts:test"
+            "foodmart_payment_refunds_ci:backend/src/tests/payment-refunds-api.ts:test:false:true"
             "foodmart_saas_billing_gate_20261216:backend/src/tests/saas-billing-gate-api.ts:test"
             "foodmart_analytics_regression_ci:backend/src/tests/owner-analytics-revenue-api.ts:test"
             "foodmart_payment_attempts_20261216:backend/src/tests/payment-attempts-api.ts:development"
@@ -118,11 +119,11 @@ jobs:
             "foodmart_payment_reset_ci:backend/src/tests/payment-reset-race-api.ts:development:true"
           )
           for entry in "${cases[@]}"; do
-            IFS=: read -r db_name test_file test_mode mock_mode <<< "$entry"
+            IFS=: read -r db_name test_file test_mode mock_mode refund_mode <<< "$entry"
             createdb "$db_name"
             export DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:5432/$db_name"
             ./node_modules/.bin/prisma migrate deploy --schema=prisma/schema.prisma
-            test_output=$(NODE_ENV="$test_mode" ALLOW_MOCK_PAYMENTS="${mock_mode:-false}" USE_MEMORY_CACHE=true ./node_modules/.bin/tsx --test --test-reporter=tap "$test_file")
+            test_output=$(NODE_ENV="$test_mode" ALLOW_MOCK_PAYMENTS="${mock_mode:-false}" ENABLE_TEST_REFUNDS="${refund_mode:-false}" USE_MEMORY_CACHE=true ./node_modules/.bin/tsx --test --test-reporter=tap "$test_file")
             printf '%s\n' "$test_output"
             grep -q '^# skipped 0' <<< "$test_output"
             grep -Eq '^# pass [1-9][0-9]*' <<< "$test_output"

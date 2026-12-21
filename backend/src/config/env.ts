@@ -28,6 +28,7 @@ const envSchema = z.object({
   ENCRYPTION_KEY: z.string().optional().default('foodmart_dev_aes256_key_32bytes!'),
   TRUST_PROXY: z.enum(['true', 'false']).optional().default('false'),
   ALLOW_MOCK_PAYMENTS: z.enum(['true', 'false']).optional().default('false'),
+  ENABLE_TEST_REFUNDS: z.enum(['true', 'false']).optional().default('false'),
   RAZORPAY_KEY_ID: z.string().optional(),
   RAZORPAY_KEY_SECRET: z.string().optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),

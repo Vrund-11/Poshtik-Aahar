@@ -8,6 +8,7 @@ import { db } from '@foodmart/database';
 import { getIstDayRange } from '../lib/dateIst';
 import { signAccessToken } from '../lib/jwt';
 import { ownerRouter } from '../modules/owner/owner.controller';
+import { TableRepository } from '../modules/table/table.repository';
 
 // Run only with a fresh disposable local database whose name starts with
 // foodmart_analytics_regression_. Never run this against shared development data.
@@ -41,9 +42,19 @@ test('owner analytics counts orders while recognizing only confirmed settlements
     },
     include: { staff: true, branches: { include: { floors: { include: { tables: true } } } } },
   });
+  const foreignRestaurant = await db.restaurant.create({ data: {
+    name: 'Foreign analytics ' + randomUUID(), planExpiresAt: new Date(Date.now() + 86400_000),
+  } });
+  const foreignOrder = await db.order.create({ data: {
+    restaurantId: foreignRestaurant.id, type: 'TAKEAWAY', subtotal: 90, totalAmount: 90,
+  } });
   t.after(async () => {
     try {
+      await db.paymentRefund.deleteMany({ where: { restaurantId: foreignRestaurant.id } });
+      await db.order.delete({ where: { id: foreignOrder.id } });
+      await db.restaurant.delete({ where: { id: foreignRestaurant.id } });
       const orders = await db.order.findMany({ where: { restaurantId: restaurant.id }, select: { id: true } });
+      await db.paymentRefund.deleteMany({ where: { restaurantId: restaurant.id } });
       await db.payment.deleteMany({ where: { orderId: { in: orders.map(order => order.id) } } });
       await db.sessionPayment.deleteMany({ where: { session: { tableId: { in: restaurant.branches[0].floors[0].tables.map(table => table.id) } } } });
       await db.order.deleteMany({ where: { restaurantId: restaurant.id } });
@@ -89,7 +100,10 @@ test('owner analytics counts orders while recognizing only confirmed settlements
     assert.equal(response.status, 200, response.status === 200 ? undefined : await response.text());
     const body = await response.json() as { success: boolean; data: {
       todayOrderCount: number; todayRevenue: number; yesterdayRevenue: number;
-      weeklyRevenueByDay: Array<{ revenue: number; orders: number }>;
+      todayRefundAmount: number; todayExceptionRefundAmount: number;
+      todayLateCaptureRefundAmount: number; todayNetRevenue: number;
+      yesterdayRefundAmount: number; yesterdayNetRevenue: number;
+      weeklyRevenueByDay: Array<{ revenue: number; refundAmount: number; netRevenue: number; orders: number }>;
     } };
     assert.equal(body.success, true);
     return body.data;
@@ -112,4 +126,47 @@ test('owner analytics counts orders while recognizing only confirmed settlements
   assert.equal(after.yesterdayRevenue, 70);
   assert.equal(after.weeklyRevenueByDay.at(-1)?.orders, 4);
   assert.equal(after.weeklyRevenueByDay.at(-1)?.revenue, 260);
+
+  await db.order.update({ where: { id: paidTakeaway.id }, data: { gatewayPaymentId: 'pay_paid_today' } });
+  await db.order.update({ where: { id: yesterdayTakeaway.id }, data: { gatewayPaymentId: 'pay_paid_yesterday' } });
+  const makeRefund = (orderId: string, paymentId: string, amountPaise: number, state: string, processedAt: Date | null) =>
+    db.paymentRefund.create({ data: {
+      restaurantId: restaurant.id, orderId, paymentId, amountPaise,
+      idempotencyKey: 'test_' + randomUUID(), requestBody: '{}', state,
+      reason: 'Reporting regression', requestedById: restaurant.staff[0].id, processedAt,
+    } });
+  await Promise.all([
+    makeRefund(paidTakeaway.id, 'pay_paid_today', 4000, 'PROCESSED', settledAt),
+    makeRefund(unpaidTakeaway.id, 'pay_late_capture', 2000, 'PROCESSED', settledAt),
+    makeRefund(paidTakeaway.id, 'pay_paid_today', 1500, 'PENDING', null),
+    makeRefund(yesterdayTakeaway.id, 'pay_paid_yesterday', 1000, 'PROCESSED', yesterday),
+  ]);
+  await db.paymentRefund.create({ data: {
+    restaurantId: foreignRestaurant.id, orderId: foreignOrder.id, paymentId: 'pay_foreign',
+    amountPaise: 9000, idempotencyKey: 'test_' + randomUUID(), requestBody: '{}',
+    state: 'PROCESSED', reason: 'Foreign reporting regression',
+    requestedById: restaurant.staff[0].id, processedAt: settledAt,
+  } });
+  const withRefunds = await analytics();
+  assert.equal(withRefunds.todayRevenue, 260);
+  assert.equal(withRefunds.todayRefundAmount, 60);
+  assert.equal(withRefunds.todayExceptionRefundAmount, 20);
+  assert.equal(withRefunds.todayLateCaptureRefundAmount, 20);
+  assert.equal(withRefunds.todayNetRevenue, 200);
+  assert.equal(withRefunds.yesterdayRevenue, 70);
+  assert.equal(withRefunds.yesterdayRefundAmount, 10);
+  assert.equal(withRefunds.yesterdayNetRevenue, 60);
+  assert.equal(withRefunds.weeklyRevenueByDay.at(-1)?.revenue, 260);
+  assert.equal(withRefunds.weeklyRevenueByDay.at(-1)?.refundAmount, 60);
+  assert.equal(withRefunds.weeklyRevenueByDay.at(-1)?.netRevenue, 200);
+
+  const { endDate: todayEnd } = getIstDayRange();
+  const zReport = await TableRepository.getDailyZReport(restaurant.id, todayStart, todayEnd);
+  assert.equal(zReport.totalRevenue, 260);
+  assert.equal(zReport.refundAmount, 60);
+  assert.equal(zReport.exceptionRefundAmount, 20);
+  assert.equal(zReport.lateCaptureRefundAmount, 20);
+  assert.equal(zReport.netRevenue, 200);
+  assert.equal(zReport.paymentBreakdown.UPI, 140);
+  assert.equal(zReport.taxSummary.totalGst, 0);
 });

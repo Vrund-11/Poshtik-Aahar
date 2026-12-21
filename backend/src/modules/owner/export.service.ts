@@ -27,7 +27,7 @@ export async function generateRestaurantExportWorkbook(
   const fromDate = fromStr !== undefined ? getIstDayRange(fromStr).startDate : (toStr !== undefined ? getIstDayRange(toStr).startDate : getIstWindowStart(29));
   if (fromDate > toDate) throw new RangeError('Start date must not be after end date');
 
-  const [sessions, orders, profiles, menus, materials] = await Promise.all([
+  const [sessions, orders, profiles, menus, materials, refunds] = await Promise.all([
     db.tableSession.findMany({
       where: {
         table: { floor: { branch: { restaurantId } } },
@@ -64,6 +64,12 @@ export async function generateRestaurantExportWorkbook(
     db.rawMaterial.findMany({
       where: { restaurantId },
       orderBy: { name: 'asc' },
+    }),
+    db.paymentRefund.findMany({
+      where: { restaurantId, state: 'PROCESSED', processedAt: { gte: fromDate, lte: toDate } },
+      select: { orderId: true, paymentId: true, providerRefundId: true,
+        amountPaise: true, processedAt: true, reason: true },
+      orderBy: { processedAt: 'desc' },
     }),
   ]);
 
@@ -157,6 +163,15 @@ export async function generateRestaurantExportWorkbook(
 
   return writeExcelFile([
     tableSheet('Bills', ['Invoice', 'Date', 'Source', 'Subtotal', 'Discount', 'ServiceCharge', 'CGST', 'SGST', 'GrandTotal', 'Payments'], billRows),
+    tableSheet('Refunds', ['ProcessedAtIST', 'OrderId', 'PaymentId', 'ProviderRefundId', 'AmountINR', 'Reason'],
+      refunds.map(refund => ({
+        ProcessedAtIST: refund.processedAt?.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) || '',
+        OrderId: refund.orderId,
+        PaymentId: refund.paymentId,
+        ProviderRefundId: refund.providerRefundId || '',
+        AmountINR: refund.amountPaise / 100,
+        Reason: refund.reason,
+      }))),
     tableSheet('Items Sold', ['Item', 'Qty', 'Revenue'], Array.from(itemAgg.values())),
     tableSheet('GST Tally Summary', ['TaxSlab', 'TaxableValue', 'CGST', 'SGST', 'TotalGST'], gstRows),
     tableSheet('Customers', ['Name', 'Phone', 'Visits', 'TotalSpend', 'Stamps', 'LastVisit'], customerRows),
