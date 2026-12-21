@@ -1,0 +1,73 @@
+import { test, expect } from '@playwright/test';
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/v1/auth/customer/me', route =>
+    route.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ success: false, data: null }) }));
+});
+
+const session = {
+  id: 'sess-ux', tableId: 'table-ux', tableNumber: 7,
+  restaurantId: 'restaurant-ux', restaurantName: 'Test Restaurant',
+  verificationCodes: [], status: 'BILL_REQUESTED',
+};
+
+test('bill load failure never claims payment was received', async ({ page }) => {
+  await page.route('**/api/v1/sessions/sess-ux', route =>
+    route.fulfill({ status: 503, contentType: 'application/json',
+      body: JSON.stringify({ success: false, message: 'Bill service unavailable' }) }));
+  await page.goto('/dine-in/sess-ux/bill');
+  await expect(page.getByRole('heading', { name: 'Bill unavailable' })).toBeVisible();
+  await expect(page.getByText('Payment received')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible();
+});
+
+test('UPI link closes after guest notifies payment', async ({ page }) => {
+  await page.addInitScript(value => {
+    localStorage.setItem('foodmood_dinein_session', JSON.stringify({
+      state: { activeSession: value }, version: 0,
+    }));
+  }, session);
+  await page.route('**/api/v1/sessions/sess-ux', route =>
+    route.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ success: true, data: {
+        ...session, table: { number: 7, floor: { branch: {
+          restaurantId: 'restaurant-ux',
+          restaurant: { name: 'Test Restaurant', upiId: 'test@upi', upiName: 'Test Restaurant' },
+        } } },
+        orders: [], previewTotals: {
+          subtotal: 100, discountAmount: 0, serviceCharge: 0,
+          cgstAmount: 0, sgstAmount: 0, grandTotal: 100,
+          amountDue: 100, prepaidAmount: 0, paymentPending: false,
+        },
+      } }) }));
+  await page.route('**/api/v1/sessions/sess-ux/customer-paid', route =>
+    route.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ success: true, data: { status: 'PAYMENT_PENDING' } }) }));
+  await page.goto('/dine-in/sess-ux/bill');
+  const upi = page.getByRole('link', { name: /Open UPI App/ });
+  await expect(upi).toBeVisible();
+  await expect(upi).toHaveAttribute('href', /am=100\.00/);
+  await page.getByRole('button', { name: /I've Paid via UPI/ }).click();
+  await expect(page.getByText('Notification Sent to Counter')).toBeVisible();
+  await expect(upi).toHaveCount(0);
+});
+
+test('takeaway tracking shows amount due and cancellation accurately', async ({ page }) => {
+  let status = 'READY';
+  await page.route('**/api/v1/takeaway/order-ux', route =>
+    route.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify({ success: true, data: {
+        id: 'order-ux', status, tokenNumber: 'TK-1234',
+        totalAmount: 125, paymentStatus: 'PENDING', gatewayOrderId: null,
+        items: [{ id: 'item-ux', name: 'Thali', quantity: 1, unitPrice: 125, totalPrice: 125 }],
+        createdAt: new Date().toISOString(),
+      } }) }));
+  await page.goto('/takeaway/tracking/order-ux');
+  await expect(page.getByText('Amount due at pickup')).toBeVisible();
+  await expect(page.getByText('Ready for pickup at counter!')).toBeVisible();
+  status = 'CANCELLED';
+  await page.reload();
+  await expect(page.getByText('Order cancelled. Contact the restaurant for help.')).toBeVisible();
+  await expect(page.getByText('Picked up · Enjoy your meal!')).toHaveCount(0);
+});

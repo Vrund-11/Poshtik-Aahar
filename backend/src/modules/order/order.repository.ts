@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { db } from '@foodmart/database';
 import { formatInvoiceNumber } from '../../lib/invoice';
 import { getIstDayRange } from '../../lib/dateIst';
+import { enqueueInventoryOperation, inventoryPayloadForItems } from '../inventory/inventory-operations';
 
 export class OrderRepository {
   static async findSessionWithTable(sessionId: string) {
@@ -163,6 +164,17 @@ export class OrderRepository {
     } | null
   ) {
     return db.$transaction(async (tx) => {
+      if (orderData.sessionId) {
+        const sessions = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT s.id FROM "TableSession" s
+          JOIN "Table" t ON t.id = s."tableId"
+          WHERE s.id = ${orderData.sessionId}
+            AND s.status IN ('ACTIVE', 'BILL_REQUESTED')
+            AND t."isActive" = true
+          FOR UPDATE OF t, s
+        `;
+        if (sessions.length !== 1) throw new Error('Table session is no longer active');
+      }
       const rest = await tx.restaurant.update({
         where: { id: orderData.restaurantId },
         data: {
@@ -207,6 +219,9 @@ export class OrderRepository {
         },
       });
 
+      const inventoryPayload = await inventoryPayloadForItems(tx, orderData.restaurantId, itemsData);
+      await enqueueInventoryOperation(tx, { orderId: newOrder.id, restaurantId: orderData.restaurantId, operation: 'DEDUCT', payload: inventoryPayload });
+
       if (tableId) {
         await tx.table.update({
           where: { id: tableId },
@@ -242,6 +257,21 @@ export class OrderRepository {
     }>;
   }) {
     return db.$transaction(async (tx) => {
+      const tables = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT t.id FROM "Table" t
+        JOIN "Floor" f ON f.id = t."floorId"
+        JOIN "Branch" b ON b.id = f."branchId"
+        WHERE t.id = ${params.tableId}
+          AND b."restaurantId" = ${params.restaurantId}
+          AND t."isActive" = true
+        FOR UPDATE OF t
+      `;
+      if (tables.length !== 1) throw new Error('Table is inactive or not in this restaurant');
+      const openSession = await tx.tableSession.findFirst({
+        where: { tableId: params.tableId, status: { not: 'CLOSED' } },
+        select: { id: true },
+      });
+      if (openSession) throw new Error('Table already has an active session; retry the order');
       const rest = await tx.restaurant.update({
         where: { id: params.restaurantId },
         data: { kotSeq: { increment: 1 } },
@@ -286,6 +316,9 @@ export class OrderRepository {
         },
       });
 
+      const inventoryPayload = await inventoryPayloadForItems(tx, params.restaurantId, params.itemsData);
+      await enqueueInventoryOperation(tx, { orderId: newOrder.id, restaurantId: params.restaurantId, operation: 'DEDUCT', payload: inventoryPayload });
+
       await tx.table.update({
         where: { id: params.tableId },
         data: { status: 'ORDER_PENDING' },
@@ -296,19 +329,25 @@ export class OrderRepository {
   }
 
   static async voidOrder(orderId: string, reason: string, staffId: string) {
-    return db.order.update({
-      where: { id: orderId },
-      data: {
-        status: 'CANCELLED',
-        cancelReason: reason,
-        cancelledBy: staffId,
-      },
-      include: {
-        items: true,
-        session: {
-          include: { table: true },
+    return db.$transaction(async (tx) => {
+      const changed = await tx.order.updateMany({
+        where: {
+          id: orderId, status: { not: 'CANCELLED' },
+          OR: [{ gatewayOrderId: null }, { paymentStatus: 'CONFIRMED' }],
         },
-      },
+        data: { status: 'CANCELLED', cancelReason: reason, cancelledBy: staffId },
+      });
+      if (changed.count !== 1) throw new Error('Payment pending or order already cancelled; reconcile before voiding');
+      const order = await tx.order.findUniqueOrThrow({
+        where: { id: orderId },
+        include: { items: true, session: { include: { table: true } } },
+      });
+      await enqueueInventoryOperation(tx, {
+        orderId,
+        restaurantId: order.restaurantId,
+        operation: 'REVERSE',
+      });
+      return order;
     });
   }
 
@@ -343,10 +382,18 @@ export class OrderRepository {
     tableId: string | null,
     newTableStatus: 'PREPARING' | 'READY' | 'SERVED' | null
   ) {
+    if (status === 'CANCELLED') throw new Error('Use the authorized void flow to cancel an order');
     return db.$transaction(async (tx) => {
-      const updatedOrder = await tx.order.update({
-        where: { id: orderId },
+      const changed = await tx.order.updateMany({
+        where: {
+          id: orderId, status: { not: 'CANCELLED' },
+          OR: [{ gatewayOrderId: null }, { paymentStatus: 'CONFIRMED' }],
+        },
         data: { status },
+      });
+      if (changed.count !== 1) throw new Error('Payment pending or order already cancelled; status cannot change');
+      const updatedOrder = await tx.order.findUniqueOrThrow({
+        where: { id: orderId },
         include: { items: true },
       });
 

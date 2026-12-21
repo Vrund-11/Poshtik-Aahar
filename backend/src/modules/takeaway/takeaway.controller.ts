@@ -90,6 +90,10 @@ router.post('/', optionalAuthMiddleware(), zValidator('json', placeTakeawayOrder
       },
     });
     if (existing) {
+      if (existing.restaurantId !== restaurantId || existing.type !== 'TAKEAWAY' ||
+          existing.source !== 'TAKEAWAY_ONLINE' || !user?.userId || existing.customerId !== user.userId) {
+        return c.json({ success: false, message: 'Checkout key already used. Contact the restaurant if an order was placed.' }, 409);
+      }
       const orderAccessKey = makeOrderAccessKey(existing.id);
       return c.json({
         success: true,
@@ -183,7 +187,7 @@ router.post('/', optionalAuthMiddleware(), zValidator('json', placeTakeawayOrder
   }));
   const rewardEval = await evaluateCheckoutRewards({
     restaurantId,
-    customerId,
+    customerId: user?.userId || null,
     items: evalItems,
     subtotal,
     manualRewardCode: rewardCode,
@@ -278,11 +282,15 @@ router.patch('/:id/accept', authMiddleware(), async (c) => {
     return c.json({ success: false, message: `Cannot accept order with status: ${order.status}` });
   }
 
-  const updated = await db.order.update({
-    where: { id },
+  const changed = await db.order.updateMany({
+    where: {
+      id, type: 'TAKEAWAY', status: 'RECEIVED',
+      OR: [{ gatewayOrderId: null }, { paymentStatus: 'CONFIRMED' }],
+    },
     data: { status: 'PREPARING' },
-    include: { items: true },
   });
+  if (changed.count !== 1) return c.json({ success: false, message: 'Payment pending or order state changed' }, 409);
+  const updated = await db.order.findUniqueOrThrow({ where: { id }, include: { items: true } });
 
   const sanitized = sanitizeOrder(updated);
 
@@ -326,10 +334,12 @@ router.patch('/:id/reject', authMiddleware(), async (c) => {
     return c.json({ success: false, message: `Cannot reject order with status: ${order.status}` });
   }
 
-  const updated = await db.order.update({
-    where: { id },
+  const changed = await db.order.updateMany({
+    where: { id, type: 'TAKEAWAY', status: 'RECEIVED', gatewayOrderId: null },
     data: { status: 'CANCELLED' },
   });
+  if (changed.count !== 1) return c.json({ success: false, message: 'Online payment requires reconciliation before rejection' }, 409);
+  const updated = await db.order.findUniqueOrThrow({ where: { id } });
 
   publish(`restaurant:${order.restaurantId}`, 'ORDER_STATUS_UPDATED', { orderId: id, status: 'CANCELLED' });
   publish(`takeaway:${order.id}`, 'ORDER_CANCELLED', {
@@ -370,10 +380,15 @@ router.patch('/:id/ready', authMiddleware(), async (c) => {
     return c.json({ success: false, message: `Cannot mark ready for order with status: ${order.status}` });
   }
 
-  const updated = await db.order.update({
-    where: { id },
+  const changed = await db.order.updateMany({
+    where: {
+      id, type: 'TAKEAWAY', status: 'PREPARING',
+      OR: [{ gatewayOrderId: null }, { paymentStatus: 'CONFIRMED' }],
+    },
     data: { status: 'READY' },
   });
+  if (changed.count !== 1) return c.json({ success: false, message: 'Payment pending or order state changed' }, 409);
+  const updated = await db.order.findUniqueOrThrow({ where: { id } });
 
   publish(`restaurant:${order.restaurantId}`, 'ORDER_STATUS_UPDATED', { orderId: id, status: 'READY' });
   publish(`takeaway:${order.id}`, 'ORDER_READY', {
@@ -417,17 +432,21 @@ router.patch('/:id/paid', authMiddleware(), zValidator('json', paymentMethodSche
     c.status(400);
     return c.json({ success: false, message: `Cannot mark paid for order with status: ${order.status}` });
   }
+  if (order.gatewayOrderId) {
+    return c.json({ success: false, message: 'Online checkout must settle through the gateway reconciliation flow' }, 409);
+  }
 
-  // Transactionally: update order & create payment record (avoid duplicate Payment if prepaid)
+  // Transactionally: update order & create payment record for counter orders only
   const result = await db.$transaction(async (tx) => {
-    const updatedOrder = await tx.order.update({
-      where: { id },
-      data: {
-        status: 'DELIVERED',
-        paymentStatus: 'CONFIRMED',
+    const changed = await tx.order.updateMany({
+      where: {
+        id, type: 'TAKEAWAY', gatewayOrderId: null,
+        status: { in: ['READY', 'PREPARING'] },
       },
-      include: { items: true },
+      data: { status: 'DELIVERED', paymentStatus: 'CONFIRMED' },
     });
+    if (changed.count !== 1) throw new Error('Order state changed; verify payment before retrying');
+    const updatedOrder = await tx.order.findUniqueOrThrow({ where: { id }, include: { items: true } });
 
     const previousPayment = await tx.payment.findUnique({ where: { orderId: id } });
     await tx.payment.upsert({
@@ -469,8 +488,8 @@ router.patch('/:id/paid', authMiddleware(), zValidator('json', paymentMethodSche
     orderId: order.id,
     status: 'DELIVERED',
     tokenNumber: order.tokenNumber,
-    loyaltyToken: loyaltyResult.loyaltyToken,
-    newlyUnlockedCodes: loyaltyResult.newlyUnlockedCodes,
+    loyaltyToken: null,
+    newlyUnlockedCodes: [],
   });
 
   return c.json({
@@ -478,8 +497,8 @@ router.patch('/:id/paid', authMiddleware(), zValidator('json', paymentMethodSche
     message: 'Takeaway order paid and picked up. Loyalty rewards processed.',
     data: {
       ...sanitized,
-      loyaltyToken: loyaltyResult.loyaltyToken,
-      newlyUnlockedCodes: loyaltyResult.newlyUnlockedCodes,
+      loyaltyToken: null,
+      newlyUnlockedCodes: [],
     },
   });
 });
@@ -497,22 +516,32 @@ router.get('/restaurant/:restaurantId', authMiddleware(), async (c) => {
     return c.json({ success: false, message: 'Forbidden' });
   }
 
-  const orders = await db.order.findMany({
-    where: {
-      restaurantId,
-      type: 'TAKEAWAY',
-      status: { notIn: ['DELIVERED', 'CANCELLED'] },
+  const include = {
+    items: true,
+    customer: {
+      select: { id: true, name: true, phone: true, email: true },
     },
-    include: {
-      items: true,
-      customer: {
-        select: { id: true, name: true, phone: true, email: true },
+  };
+  const [activeOrders, completedOrders] = await Promise.all([
+    db.order.findMany({
+      where: {
+        restaurantId,
+        type: 'TAKEAWAY',
+        status: { notIn: ['DELIVERED', 'CANCELLED'] },
+        OR: [{ gatewayOrderId: null }, { paymentStatus: 'CONFIRMED' }],
       },
-    },
-    orderBy: { createdAt: 'asc' },
-  });
+      include,
+      orderBy: { createdAt: 'asc' },
+    }),
+    db.order.findMany({
+      where: { restaurantId, type: 'TAKEAWAY', status: 'DELIVERED' },
+      include,
+      orderBy: { updatedAt: 'desc' },
+      take: 10,
+    }),
+  ]);
 
-  const sanitizedOrders = orders.map(sanitizeOrder);
+  const sanitizedOrders = [...activeOrders, ...completedOrders].map(sanitizeOrder);
 
   return c.json({
     success: true,

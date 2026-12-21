@@ -7,9 +7,16 @@ export class InventoryService {
     items: Array<{ menuItemId: string; quantity: number }>
   ) {
     try {
+      const order = await db.order.findUnique({ where: { id: orderId }, select: { restaurantId: true } });
+      if (!order) return;
+      const { restaurantId } = order;
       const menuItemIds = items.map((i) => i.menuItemId);
       const recipes = await db.menuItemRecipe.findMany({
-        where: { menuItemId: { in: menuItemIds } },
+        where: {
+          menuItemId: { in: menuItemIds },
+          menuItem: { category: { menu: { restaurantId } } },
+          rawMaterial: { restaurantId },
+        },
       });
       if (recipes.length === 0) return;
 
@@ -27,7 +34,7 @@ export class InventoryService {
       await db.$transaction(async (tx) => {
         for (const [rawMaterialId, used] of deltaByMaterial.entries()) {
           await tx.rawMaterial.update({
-            where: { id: rawMaterialId },
+            where: { id: rawMaterialId, restaurantId },
             data: { currentStock: { decrement: used } },
           });
           await tx.stockMovement.create({
@@ -47,8 +54,11 @@ export class InventoryService {
 
   static async reverseForVoid(orderId: string) {
     try {
+      const order = await db.order.findUnique({ where: { id: orderId }, select: { restaurantId: true } });
+      if (!order) return;
+      const { restaurantId } = order;
       const movements = await db.stockMovement.findMany({
-        where: { referenceId: orderId, reason: 'ORDER_DEDUCTION' },
+        where: { referenceId: orderId, reason: 'ORDER_DEDUCTION', rawMaterial: { restaurantId } },
       });
       if (movements.length === 0) return;
 
@@ -56,7 +66,7 @@ export class InventoryService {
         for (const mv of movements) {
           const restore = Math.abs(Number(mv.deltaQty));
           await tx.rawMaterial.update({
-            where: { id: mv.rawMaterialId },
+            where: { id: mv.rawMaterialId, restaurantId },
             data: { currentStock: { increment: restore } },
           });
           await tx.stockMovement.create({
@@ -130,7 +140,11 @@ export class InventoryService {
       .slice(0, 20);
 
     const recipeRows = await db.menuItemRecipe.findMany({
-      where: { menuItemId: { in: dishForecasts.map((d) => d.menuItemId) } },
+      where: {
+        menuItemId: { in: dishForecasts.map((d) => d.menuItemId) },
+        menuItem: { category: { menu: { restaurantId } } },
+        rawMaterial: { restaurantId },
+      },
       include: { rawMaterial: true },
     });
 

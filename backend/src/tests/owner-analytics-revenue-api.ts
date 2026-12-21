@@ -1,0 +1,115 @@
+import 'dotenv/config';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { serve } from '@hono/node-server';
+import { db } from '@foodmart/database';
+import { getIstDayRange } from '../lib/dateIst';
+import { signAccessToken } from '../lib/jwt';
+import { ownerRouter } from '../modules/owner/owner.controller';
+
+// Run only with a fresh disposable local database whose name starts with
+// foodmart_analytics_regression_. Never run this against shared development data.
+const enabled = process.env.ALLOW_SEEDED_DB_TESTS === 'true' && process.env.NODE_ENV === 'test';
+
+test('owner analytics counts orders while recognizing only confirmed settlements as revenue', { skip: !enabled }, async t => {
+  const databaseUrl = new URL(process.env.DATABASE_URL || '');
+  assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(databaseUrl.hostname));
+  assert.match(databaseUrl.pathname, /^\/foodmart_analytics_regression_[a-z0-9_]+$/);
+
+  const server = serve({ fetch: ownerRouter.fetch, hostname: '127.0.0.1', port: 0 });
+  await once(server, 'listening');
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+  t.after(() => { server.close(); });
+
+  const unique = randomUUID();
+  const restaurant = await db.restaurant.create({
+    data: {
+      name: 'Analytics regression ' + unique,
+      planExpiresAt: new Date(Date.now() + 86400_000),
+      staff: { create: { name: 'Owner', role: 'OWNER', email: unique + '@example.invalid', passwordHash: 'disabled' } },
+      branches: {
+        create: {
+          name: 'Main', address: 'Test',
+          floors: { create: { name: 'Main', tables: { create: [
+            { number: 1, capacity: 2 }, { number: 2, capacity: 2 },
+          ] } } },
+        },
+      },
+    },
+    include: { staff: true, branches: { include: { floors: { include: { tables: true } } } } },
+  });
+  t.after(async () => {
+    try {
+      const orders = await db.order.findMany({ where: { restaurantId: restaurant.id }, select: { id: true } });
+      await db.payment.deleteMany({ where: { orderId: { in: orders.map(order => order.id) } } });
+      await db.sessionPayment.deleteMany({ where: { session: { tableId: { in: restaurant.branches[0].floors[0].tables.map(table => table.id) } } } });
+      await db.order.deleteMany({ where: { restaurantId: restaurant.id } });
+      await db.tableSession.deleteMany({ where: { tableId: { in: restaurant.branches[0].floors[0].tables.map(table => table.id) } } });
+      await db.restaurant.delete({ where: { id: restaurant.id } });
+    } finally {
+      await db.$disconnect();
+    }
+  });
+
+  const [unpaidTable, paidTable] = restaurant.branches[0].floors[0].tables;
+  const [unpaidSession, paidSession] = await Promise.all([
+    db.tableSession.create({ data: { tableId: unpaidTable.id, verifyCode: '00', status: 'ACTIVE', grandTotal: 110 } }),
+    db.tableSession.create({ data: { tableId: paidTable.id, verifyCode: '00', status: 'PAYMENT_PENDING', grandTotal: 120 } }),
+  ]);
+  const createOrder = (type: 'DINE_IN' | 'TAKEAWAY', amount: number, extra: Record<string, unknown> = {}) =>
+    db.order.create({ data: {
+      restaurantId: restaurant.id, type,
+      source: type === 'DINE_IN' ? 'COUNTER_POS' : 'TAKEAWAY_COUNTER',
+      status: 'RECEIVED', subtotal: amount, totalAmount: amount, ...extra,
+    } });
+  await createOrder('DINE_IN', 110, { sessionId: unpaidSession.id });
+  await createOrder('DINE_IN', 120, { sessionId: paidSession.id });
+  const unpaidTakeaway = await createOrder('TAKEAWAY', 130);
+  const paidTakeaway = await createOrder('TAKEAWAY', 140);
+  const { startDate: todayStart } = getIstDayRange();
+  const yesterday = new Date(todayStart.getTime() - 60 * 60_000);
+  const yesterdayTakeaway = await createOrder('TAKEAWAY', 70, { createdAt: yesterday });
+  await db.sessionPayment.create({ data: { sessionId: paidSession.id, totalAmount: 120, method: 'CASH', status: 'PENDING' } });
+  await db.payment.createMany({ data: [
+    { orderId: unpaidTakeaway.id, amount: 130, method: 'CASH', status: 'PENDING' },
+    { orderId: paidTakeaway.id, amount: 140, method: 'UPI', status: 'PENDING' },
+    { orderId: yesterdayTakeaway.id, amount: 70, method: 'CASH', status: 'CONFIRMED', confirmedAt: yesterday },
+  ] });
+
+  const token = signAccessToken({
+    userId: restaurant.staff[0].id, restaurantId: restaurant.id,
+    email: restaurant.staff[0].email, role: 'OWNER',
+  }, '2m');
+  const url = 'http://127.0.0.1:' + address.port + '/analytics?refresh=1';
+  const analytics = async () => {
+    const response = await fetch(url, { headers: { Authorization: 'Bearer ' + token } });
+    assert.equal(response.status, 200, response.status === 200 ? undefined : await response.text());
+    const body = await response.json() as { success: boolean; data: {
+      todayOrderCount: number; todayRevenue: number; yesterdayRevenue: number;
+      weeklyRevenueByDay: Array<{ revenue: number; orders: number }>;
+    } };
+    assert.equal(body.success, true);
+    return body.data;
+  };
+
+  const before = await analytics();
+  assert.equal(before.todayOrderCount, 4);
+  assert.equal(before.todayRevenue, 0);
+  assert.equal(before.yesterdayRevenue, 70);
+  assert.equal(before.weeklyRevenueByDay.at(-1)?.orders, 4);
+  assert.equal(before.weeklyRevenueByDay.at(-1)?.revenue, 0);
+
+  const settledAt = new Date();
+  await db.tableSession.update({ where: { id: paidSession.id }, data: { status: 'CLOSED', closedAt: settledAt } });
+  await db.sessionPayment.update({ where: { sessionId: paidSession.id }, data: { status: 'CONFIRMED', confirmedAt: settledAt } });
+  await db.payment.update({ where: { orderId: paidTakeaway.id }, data: { status: 'CONFIRMED', confirmedAt: settledAt } });
+  const after = await analytics();
+  assert.equal(after.todayOrderCount, 4);
+  assert.equal(after.todayRevenue, 260);
+  assert.equal(after.yesterdayRevenue, 70);
+  assert.equal(after.weeklyRevenueByDay.at(-1)?.orders, 4);
+  assert.equal(after.weeklyRevenueByDay.at(-1)?.revenue, 260);
+});

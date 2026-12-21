@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useSessionStore } from '../../../stores/sessionStore';
 import { useCartStore, selectCartTotal } from '../../../stores/cartStore';
@@ -25,6 +25,7 @@ export default function DineInCartPage() {
   const [guestPhone, setGuestPhone] = useState('');
   const [prepaidRequired, setPrepaidRequired] = useState(false);
   const [prepaidPaying, setPrepaidPaying] = useState(false);
+  const checkoutAttempt = useRef<{ fingerprint: string; key: string } | null>(null);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -98,10 +99,23 @@ export default function DineInCartPage() {
       );
     }
 
-    const idempotencyKey =
-      typeof crypto !== 'undefined' && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const fingerprint = JSON.stringify({
+      sessionId: activeSession.id,
+      items: cartItems.map(({ menuItemId, quantity, notes, selectedModifiers }) => ({ menuItemId, quantity, notes, selectedModifiers })),
+      cookingNotes,
+      guestName: guestName.trim(),
+      guestPhone: cleanPhone,
+      prepaidRequired,
+    });
+    if (checkoutAttempt.current?.fingerprint !== fingerprint) {
+      checkoutAttempt.current = {
+        fingerprint,
+        key: typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      };
+    }
+    const idempotencyKey = checkoutAttempt.current.key;
 
     const payload = {
       sessionId: activeSession.id,
@@ -128,6 +142,7 @@ export default function DineInCartPage() {
           guestPhone: cleanPhone || undefined,
           clientIdempotencyKey: idempotencyKey,
         });
+        checkoutAttempt.current = null;
         clearCart();
         router.push(`/dine-in/${sessionId}/tracking`);
       } catch (err: any) {
@@ -139,7 +154,7 @@ export default function DineInCartPage() {
     }
 
     placeOrderMutation.mutate(payload, {
-      onSuccess: () => router.push(`/dine-in/${sessionId}/tracking`),
+      onSuccess: () => { checkoutAttempt.current = null; router.push(`/dine-in/${sessionId}/tracking`); },
       onError: (err: any) => setError(err.message || 'Failed to place order. Please try again.'),
     });
   };

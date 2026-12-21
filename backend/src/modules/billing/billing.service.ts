@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { db } from '@foodmart/database';
 import { env, isMockPaymentsAllowed } from '../../config/env';
+import { verifyProviderCapture } from '../payment/payment-attempts';
 
 export type PaidFeature =
   | 'UNLIMITED_TABLES'
@@ -163,13 +164,17 @@ export class BillingService {
     let razorpayOrderId = `order_mock_${crypto.randomBytes(8).toString('hex')}`;
     const keyId = env.RAZORPAY_KEY_ID || '';
     const keySecret = env.RAZORPAY_KEY_SECRET || '';
-    const isLiveRzp = Boolean(keyId && keySecret && !keyId.includes('placeholder'));
-
-    if (!isLiveRzp && !isMockPaymentsAllowed()) {
-      throw new Error('Platform Razorpay billing keys are not configured');
+    const isTestRzp = /^rzp_test_[A-Za-z0-9]+$/.test(keyId) &&
+      !keyId.includes('placeholder') && Boolean(keySecret.trim()) && !keySecret.includes('placeholder');
+    const placeholderKeys = keyId.includes('placeholder') && (!keySecret || keySecret.includes('placeholder'));
+    if ((keyId || keySecret) && !isTestRzp && !placeholderKeys) {
+      throw new Error('Only Razorpay test billing keys are supported');
+    }
+    if (!isTestRzp && !isMockPaymentsAllowed()) {
+      throw new Error('Platform Razorpay test billing keys are not configured');
     }
 
-    if (isLiveRzp) {
+    if (isTestRzp) {
       const auth = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
       const res = await fetch('https://api.razorpay.com/v1/orders', {
         method: 'POST',
@@ -209,7 +214,7 @@ export class BillingService {
       amountInr,
       amountPaise,
       keyId: keyId || 'rzp_test_mock_mode',
-      mockMode: !isLiveRzp,
+      mockMode: !isTestRzp,
     };
   }
 
@@ -219,7 +224,7 @@ export class BillingService {
       razorpayOrderId: string;
       razorpayPaymentId: string;
       razorpaySignature?: string;
-      skipSignatureCheck?: boolean;
+      skipSignatureCheck?: boolean; // Internal signed webhook only; HTTP schema excludes this field.
     }
   ) {
     const sub = await db.subscriptionPayment.findFirst({
@@ -233,14 +238,18 @@ export class BillingService {
       return sub;
     }
 
+    const keyId = env.RAZORPAY_KEY_ID || '';
     const keySecret = env.RAZORPAY_KEY_SECRET || '';
-    const isLiveRzp = Boolean(keySecret && env.RAZORPAY_KEY_ID && !env.RAZORPAY_KEY_ID.includes('placeholder'));
-
-    if (!isLiveRzp && !isMockPaymentsAllowed()) {
-      throw new Error('Razorpay billing keys are not configured');
+    const isTestRzp = /^rzp_test_[A-Za-z0-9]+$/.test(keyId) &&
+      !keyId.includes('placeholder') && Boolean(keySecret.trim()) && !keySecret.includes('placeholder');
+    const placeholderKeys = keyId.includes('placeholder') && (!keySecret || keySecret.includes('placeholder'));
+    if ((keyId || keySecret) && !isTestRzp && !placeholderKeys) {
+      throw new Error('Only Razorpay test billing keys are supported');
     }
-
-    if (isLiveRzp && !payload.skipSignatureCheck) {
+    if (!isTestRzp && !isMockPaymentsAllowed()) {
+      throw new Error('Razorpay test billing keys are not configured');
+    }
+    if (isTestRzp && !payload.skipSignatureCheck) {
       const expected = crypto
         .createHmac('sha256', keySecret)
         .update(`${payload.razorpayOrderId}|${payload.razorpayPaymentId}`)
@@ -252,6 +261,16 @@ export class BillingService {
       ) {
         throw new Error('Invalid Razorpay signature');
       }
+    }
+
+    if (isTestRzp) {
+      await verifyProviderCapture(
+        { keyId, keySecret }, payload.razorpayOrderId, payload.razorpayPaymentId,
+        Math.round(Number(sub.amountInr) * 100)
+      );
+    } else if (!/^order_mock_[a-f0-9]+$/.test(payload.razorpayOrderId) ||
+               !/^pay_saas_mock_\d+$/.test(payload.razorpayPaymentId)) {
+      throw new Error('Invalid local subscription test payment');
     }
 
     const daysToAdd = sub.billingCycle === 'YEARLY' ? 365 : 30;

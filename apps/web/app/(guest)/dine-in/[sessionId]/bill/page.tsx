@@ -21,6 +21,8 @@ interface OrderItem {
 interface Order {
   id: string;
   status: string;
+  paymentStatus?: string;
+  gatewayOrderId?: string | null;
   subtotal: number;
   cgstAmount?: number;
   sgstAmount?: number;
@@ -39,7 +41,6 @@ export default function DineInBillPage() {
   const [error, setError] = useState('');
   const [paymentState, setPaymentState] = useState<'idle' | 'verifying' | 'notified'>('idle');
   const [sseConnected, setSseConnected] = useState(false);
-  const [splitCount, setSplitCount] = useState(1);
 
   // Loyalty & Reward Auto-Apply / Swap / Remove
   const [rewardEval, setRewardEval] = useState<any>(null);
@@ -103,6 +104,7 @@ export default function DineInBillPage() {
     try {
       const res: any = await api.get(`/sessions/${id}`);
       if (res.success && res.data) {
+        setError('');
         setSessionData(res.data);
         if (res.data.previewTotals) setBillPreview(res.data.previewTotals);
         if (res.data.status === 'PAYMENT_PENDING') setPaymentState('notified');
@@ -123,9 +125,15 @@ export default function DineInBillPage() {
   }, [activeSession?.id, sessionId]);
 
   useEffect(() => {
+    if (!sessionData || sessionData.status === 'CLOSED') return;
+    const interval = window.setInterval(() => { void loadBillData(); }, 10_000);
+    return () => window.clearInterval(interval);
+  }, [sessionData?.id, sessionData?.status, activeSession?.id, sessionId]);
+
+  useEffect(() => {
     const restId = sessionData?.table?.floor?.branch?.restaurantId || activeSession?.restaurantId;
     if (!sessionData || !restId || rewardsSynced) return;
-    if (sessionData.orders?.length === 0) return;
+    if (sessionData.orders?.length === 0 || sessionData.previewTotals?.amountDue === 0) return;
     const isSkipped = sessionData.appliedRewardLabel === '__SKIPPED__';
     handleApplyReward({
       skipAuto: isSkipped,
@@ -162,7 +170,13 @@ export default function DineInBillPage() {
     );
   }
 
-  const orders: Order[] = (sessionData?.orders || []).filter((o: Order) => o.status !== 'CANCELLED');
+  if (!sessionData) {
+    return <div className="min-h-screen bg-[#FCF9F3] flex items-center justify-center p-4"><div role="alert" className="max-w-sm rounded-xl border border-red-200 bg-white p-5 text-center space-y-3"><h1 className="font-bold">Bill unavailable</h1><p className="text-sm text-red-700">{error || 'Could not load your table bill.'}</p><button type="button" className="rounded-lg bg-[#B02F00] px-4 py-2 text-sm font-semibold text-white" onClick={() => { setLoading(true); void loadBillData(); }}>Retry</button></div></div>;
+  }
+
+  const orders: Order[] = (sessionData?.orders || []).filter(
+    (o: Order) => o.status !== 'CANCELLED' && (!o.gatewayOrderId || o.paymentStatus === 'CONFIRMED')
+  );
   const consolidatedItems: Record<string, { quantity: number; totalPrice: number; unitPrice: number }> = {};
 
   orders.forEach((order) => {
@@ -193,14 +207,16 @@ export default function DineInBillPage() {
     preview?.grandTotal ??
     (Number(sessionData?.grandTotal || 0) || Math.round(subtotal - discountAmount + serviceCharge + cgstAmount + sgstAmount));
 
+  const amountDue = Number(preview?.amountDue ?? grandTotal);
+  const prepaidAmount = Number(preview?.prepaidAmount ?? 0);
+  const paymentPending = Boolean(preview?.paymentPending);
   const restaurant = sessionData?.table?.floor?.branch?.restaurant;
   const tableNumber = sessionData?.table?.number ?? activeSession?.tableNumber ?? '?';
   const restaurantName = restaurant?.name ?? activeSession?.restaurantName ?? 'Restaurant';
   const upiId = restaurant?.upiId;
   const upiName = restaurant?.upiName || restaurantName;
-  const payablePerPerson = Math.ceil(grandTotal / Math.max(1, splitCount));
-  const upiUri = upiId
-    ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(upiName)}&am=${payablePerPerson.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Table-${tableNumber}`)}`
+  const upiUri = upiId && amountDue > 0 && !paymentPending && paymentState === 'idle'
+    ? `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(upiName)}&am=${amountDue.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Table-${tableNumber}`)}`
     : '';
 
   return (
@@ -283,6 +299,16 @@ export default function DineInBillPage() {
             <div className="flex justify-between text-base font-bold text-[#1F1B10] border-t border-dashed border-[#DDD2C3] pt-2.5 tabular-nums">
               <span>Grand Total</span>
               <span className="text-[#B02F00]">₹{grandTotal}</span>
+            </div>
+            {prepaidAmount > 0 && (
+              <div className="flex justify-between text-emerald-700">
+                <span>Already paid online</span>
+                <span>₹{prepaidAmount.toFixed(2)}</span>
+              </div>
+            )}
+            <div className="flex justify-between font-bold">
+              <span>Amount due</span>
+              <span>₹{amountDue.toFixed(2)}</span>
             </div>
           </div>
 
@@ -385,34 +411,15 @@ export default function DineInBillPage() {
         </section>
 
         <section className="bg-white border border-[#E7DDD0] rounded-xl p-5 md:p-6 text-center space-y-4">
-          <h3 className="text-sm font-bold text-[#1F1B10]">Pay via UPI or Counter Cash</h3>
+          <h3 className="text-sm font-bold text-[#1F1B10]">
+            {paymentPending ? 'Online payment is being checked' : paymentState === 'notified' ? 'Waiting for staff confirmation' : amountDue > 0 ? 'Pay via UPI or Counter Cash' : 'No payment due'}
+          </h3>
+          {paymentPending && <p className="text-xs text-amber-800">Please wait for payment reconciliation before paying again or closing the table.</p>}
+          {!paymentPending && amountDue === 0 && <p className="text-xs text-emerald-800">No further payment is due. Staff will close the table.</p>}
 
           {upiUri && (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 bg-[#FCF9F3] p-2.5 rounded-lg border border-[#E7DDD0] text-xs">
-                <span className="font-semibold text-[#5B4B41]">Split Bill</span>
-                <div className="flex items-center gap-1.5">
-                  {[1, 2, 3, 4].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      onClick={() => setSplitCount(n)}
-                      className={`px-2.5 py-1 rounded-md font-semibold border ${
-                        splitCount === n
-                          ? 'bg-[#B02F00] text-white border-[#B02F00]'
-                          : 'bg-white text-[#5B4B41] border-[#DDD2C3]'
-                      }`}
-                    >
-                      {n === 1 ? 'Full' : `÷ ${n}`}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {splitCount > 1 && (
-                <p className="text-xs font-bold text-[#B02F00]">
-                  Each Pays: ₹{payablePerPerson} ({splitCount} ways)
-                </p>
-              )}
+              <p className="text-xs text-[#5B4B41]">This QR pays the full amount due. For a split payment, ask staff to record each share at the counter.</p>
               <QrCodeImg value={upiUri} size={172} alt="Scan UPI QR to pay" />
               <p className="text-xs text-[#7C665B]">
                 UPI ID: <span className="font-mono font-semibold text-[#1F1B10]">{upiId}</span>
@@ -421,12 +428,12 @@ export default function DineInBillPage() {
                 href={upiUri}
                 className="inline-flex items-center justify-center px-4 py-2 bg-[#FBF7EF] border border-[#DDD2C3] rounded-lg text-xs font-semibold text-[#B02F00]"
               >
-                Open UPI App (₹{payablePerPerson})
+                Open UPI App (₹{amountDue.toFixed(2)})
               </a>
             </div>
           )}
 
-          {paymentState === 'idle' && (
+          {paymentState === 'idle' && amountDue > 0 && !paymentPending && (
             <div className="space-y-2.5 pt-1">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <button

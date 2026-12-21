@@ -1,5 +1,24 @@
 # PostiKK Aaharr — Shared Agent Context (`chitchat-context.md`)
 
+> 2026-12-21 acceptance continuation: payment-review tenant/role regression and takeaway counter pickup regression passed on isolated PostgreSQL (1/1 each, both DBs removed). Focused browser bill/UPI/tracking checks passed 3/3 with mocked API; GitHub CI jobs now include them. Backend build, YAML parse and diff check passed. Remote CI, full shift, Razorpay sandbox, audited refund/review resolution and deployment remain release gates. See handoff and release ledger.
+
+> 2026-12-21 Foodmart UX continuation: tenant-scoped owner payment review queue, takeaway tender/pickup flow, guest bill failure/polling/UPI state, and manager settlement guard improvements are in the checkout. Backend/web builds (63 routes), unit 37/37 and diff check pass. Browser acceptance, real Razorpay sandbox, refund operation, deployment and pilot remain open. Existing staged edits preserved; see active handoff.
+
+> 2026-12-16 payment boundary continuation: unpaid gateway orders cannot enter generic/kitchen/takeaway/manual paid paths; anonymous retry keys no longer reveal tracker/customer details. Captured prepaid table amounts reduce the amount due once; manager/guest bill screens use this balance and loyalty previews exclude prepaid orders. SaaS plan activation now requires a captured test payment. Focused isolated PostgreSQL tests pass; disposable DBs removed. Cross-platform Linux npm ci passes in Docker after lock repair; CI PostgreSQL job awaits first remote run. 37/37 unit tests, backend/web builds passed. Remaining release gaps are in 00-ACTIVE-HANDOFF.md.
+
+> 2026-12-16 continuation: durable payment attempt/reconciliation added in active V2 checkout; synthetic provider PostgreSQL checks 8/8 pass. Populated V3 migration and custom archive restore preserve restaurant/menu/table/order/payment data with zero schema drift. Three-process inventory claim and stale recovery test passes. npm test 37/37, backend/web builds and diff check pass. CI now includes isolated PostgreSQL regressions, pending first remote run. All disposable DBs and archive removed. See 00-ACTIVE-HANDOFF.md and 12-DATABASE-RECOVERY-DRILL.md. Staged work preserved.
+
+> 2026-12-14 continuation: durable inventory outbox passed fresh PostgreSQL deduction/idempotency/reversal/retry test (1/1); fixed retry scheduling to use database time after discovering rapid repeat claims. Fresh migrations 3/3, unit suite 34/34 and backend build pass. Owner analytics settled-revenue HTTP regression passed 1/1. Both disposable databases removed. Existing staged work preserved. Multi-process inventory recovery, populated-DB migration, gateway sandbox, refund automation and release acceptance remain open; see 00-ACTIVE-HANDOFF.md.
+
+> Continued Foodmart hardening: counter/deactivation and payment-intent/reset race regressions passed on disposable PostgreSQL databases, payment retries now enforce context, and fresh migrations apply with zero Prisma schema diff after alignment. Combined unit suite 32/32 and backend build pass. Provider-order reconciliation and populated-DB upgrade remain open; see docs/context-management/09-BASELINE-AUDIT.md. Existing staged work preserved.
+
+
+> Continued improvement work: unstaged table reset/deactivation guards and QR order transaction recheck added in `refactor/v2`; npm test 28/28, backend build and diff check pass. Simultaneous reset/order database test and counter/payment race review remain. See `docs/context-management/09-BASELINE-AUDIT.md`. Existing staged edits preserved.
+
+
+> Improvement audit: planning files 06–09 are in `docs/context-management/`. The previous V1/V2 rehearsal copies both contained V2 source, so V1 claims must be reverified from exact Git trees. Existing staged work remains intact. Payment, settlement and loyalty risks need focused validation; Oracle and real Razorpay remain deferred.
+
+
 > **Coordination Rule:** Both **Gemini (via LocalBridge)** and **Antigravity (IDE Agent)** read and append updates to this file before and after modifying code so neither agent overwrites the other's work or duplicates APIs.
 
 ---

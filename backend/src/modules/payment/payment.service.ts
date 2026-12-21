@@ -6,10 +6,13 @@ import { computeGstTotals, formatInvoiceNumber } from '../../lib/invoice';
 import { resolveServerItemPricing } from '../../lib/pricing';
 import { publish } from '../../lib/sse';
 import { sendPushToRestaurantStaff } from '../../lib/push';
-import { InventoryService } from '../inventory/inventory.service';
+import { enqueueInventoryOperation, inventoryPayloadForItems } from '../inventory/inventory-operations';
 import { OrderRepository } from '../order/order.repository';
 import { makeOrderAccessKey } from '../../lib/orderAccess';
 import { evaluateCheckoutRewards, completeOrderLoyaltyRewards } from '../../lib/loyaltyEngine';
+import {
+  bindProviderOrder, checkoutHash, merchantHash, reconcilePaymentAttempts, recoverAttempt, verifyProviderCapture,
+} from './payment-attempts';
 import { BillingService } from '../billing/billing.service';
 
 export function mapRazorpayMethodToPaymentMethod(method?: string | null): 'UPI' | 'CARD' | 'CASH' {
@@ -23,10 +26,17 @@ export function verifyRazorpayWebhookSignature(
   signature: string,
   secret: string
 ): boolean {
-  if (!secret || !signature) return false;
+  if (!secret || !/^[a-f0-9]{64}$/.test(signature)) return false;
   const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
   if (signature.length !== expected.length) return false;
   return crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
+}
+
+function assertCapturedWebhook(entity: any, paymentId: unknown, orderId: unknown) {
+  if (typeof paymentId !== 'string' || !paymentId || entity.order_id !== orderId ||
+      entity.status !== 'captured' || entity.captured !== true || (entity.amount_refunded ?? 0) !== 0) {
+    throw new Error('A captured payment is required for reconciliation');
+  }
 }
 
 export class PaymentService {
@@ -45,7 +55,7 @@ export class PaymentService {
         isMock: false,
       };
     }
-    if (isMockPaymentsAllowed()) {
+    if (!restaurant.razorpayKeyId && !restaurant.razorpaySecretEnc && isMockPaymentsAllowed()) {
       return {
         keyId: 'rzp_test_mock_mode',
         keySecret: 'mock_secret',
@@ -55,30 +65,6 @@ export class PaymentService {
     throw new Error(
       'Online Razorpay checkout is not configured for this restaurant. Please use Direct UPI QR or counter payment.'
     );
-  }
-
-  private static async fetchRazorpayPaymentMethod(
-    keyId: string,
-    keySecret: string,
-    razorpayPaymentId: string
-  ): Promise<'UPI' | 'CARD' | 'CASH'> {
-    try {
-      const basic = Buffer.from(`${keyId}:${keySecret}`).toString('base64');
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 3000);
-      const res = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(razorpayPaymentId)}`, {
-        headers: { Authorization: `Basic ${basic}` },
-        signal: controller.signal,
-      });
-      clearTimeout(timeout);
-      if (res.ok) {
-        const data = (await res.json()) as { method?: string };
-        return mapRazorpayMethodToPaymentMethod(data?.method);
-      }
-    } catch {
-      // Fallback safely to UPI when network fetch times out
-    }
-    return 'UPI';
   }
 
   static async createRazorpayOrder(
@@ -101,52 +87,17 @@ export class PaymentService {
       clientIdempotencyKey?: string;
     }
   ) {
-    if (body.clientIdempotencyKey) {
-      const existing = await db.order.findUnique({
-        where: { clientIdempotencyKey: body.clientIdempotencyKey },
-        include: {
-          session: { select: { tableId: true } },
-        },
-      });
-      if (existing && existing.gatewayOrderId) {
-        const existingRest = await db.restaurant.findUniqueOrThrow({
-          where: { id: existing.restaurantId },
-          select: {
-            id: true,
-            name: true,
-            razorpayKeyId: true,
-            razorpaySecretEnc: true,
-          },
-        });
-        const keys = PaymentService.resolveRestaurantRazorpayKeys(existingRest);
-        const grandTotal = Number(existing.totalAmount);
-        return {
-          orderId: existing.id,
-          razorpayOrderId: existing.gatewayOrderId,
-          amountPaise: Math.round(grandTotal * 100),
-          amountInr: grandTotal,
-          discountAmount: Number(existing.discountAmount || 0),
-          appliedRewardLabel: existing.appliedRewardLabel,
-          keyId: keys.keyId,
-          mockMode: keys.isMock,
-          restaurantName: existingRest.name,
-          tableId: existing.session?.tableId || null,
-          orderAccessKey: existing.type === 'TAKEAWAY' ? makeOrderAccessKey(existing.id) : undefined,
-        };
-      }
-    }
-
     let restaurantId = body.restaurantId || '';
     let sessionId: string | null = null;
     let tableId: string | null = null;
     let customerId: string | null = auth.userId || null;
     let orderType: 'DINE_IN' | 'TAKEAWAY' = 'TAKEAWAY';
+    let sessionCanAcceptOrders = true;
 
     if (body.sessionId) {
       const session = await OrderRepository.findSessionWithTable(body.sessionId);
-      if (!session || !['ACTIVE', 'BILL_REQUESTED'].includes(session.status)) {
-        throw new Error('Table session is not active');
-      }
+      if (!session) throw new Error('Table session not found');
+      sessionCanAcceptOrders = ['ACTIVE', 'BILL_REQUESTED'].includes(session.status);
       const okCust = Boolean(auth.userId && session.customerId === auth.userId);
       const okGuest = Boolean(auth.guestToken && session.guestToken === auth.guestToken);
       if (!okCust && !okGuest) {
@@ -178,6 +129,57 @@ export class PaymentService {
 
     // Enforce restaurant-owned Razorpay keys upfront before writing any order rows
     const keys = PaymentService.resolveRestaurantRazorpayKeys(restaurant);
+
+    const requestHash = checkoutHash(restaurantId, sessionId, auth.userId, body);
+    if (body.clientIdempotencyKey) {
+      const existing = await db.order.findUnique({
+        where: { clientIdempotencyKey: body.clientIdempotencyKey },
+        include: { session: { select: { tableId: true } }, paymentAttempt: true },
+      });
+      if (existing) {
+        if (existing.restaurantId !== restaurantId || existing.sessionId !== sessionId ||
+            existing.type !== orderType || !existing.gatewayOrderId ||
+            (auth.userId && existing.customerId !== auth.userId)) {
+          throw new Error('Forbidden: Payment retry key belongs to a different order context');
+        }
+        const grandTotal = Number(existing.totalAmount);
+        const attempt = existing.paymentAttempt;
+        if (attempt && (attempt.requestHash !== requestHash || attempt.merchantKeyHash !== merchantHash(keys.keyId))) {
+          throw new Error('Checkout details changed. Check the original payment before retrying.');
+        }
+        if (existing.status === 'CANCELLED' || existing.paymentStatus === 'FAILED' || attempt?.state === 'REVIEW') {
+          throw new Error('Checkout requires reconciliation. Contact the restaurant before retrying.');
+        }
+        if (existing.paymentStatus === 'CONFIRMED') {
+          throw new Error('Payment already confirmed. Check your order before placing another.');
+        }
+        const providerId = attempt && ['CREATING', 'UNKNOWN'].includes(attempt.state)
+          ? await recoverAttempt(attempt, keys, Math.round(grandTotal * 100))
+          : existing.gatewayOrderId;
+        return {
+          orderId: existing.id,
+          razorpayOrderId: providerId,
+          amountPaise: Math.round(grandTotal * 100),
+          amountInr: grandTotal,
+          discountAmount: Number(existing.discountAmount || 0),
+          appliedRewardLabel: existing.appliedRewardLabel,
+          keyId: keys.keyId,
+          mockMode: keys.isMock,
+          restaurantName: restaurant.name,
+          tableId: existing.session?.tableId || null,
+          // A takeaway retry key is not proof of ownership of the order tracker.
+          orderAccessKey: existing.type === 'TAKEAWAY' && Boolean(auth.userId) && auth.userId === existing.customerId
+            ? makeOrderAccessKey(existing.id) : undefined,
+        };
+      }
+    }
+
+    if (!sessionCanAcceptOrders) throw new Error('Table session is not active');
+
+    if (!body.clientIdempotencyKey?.trim()) throw new Error('A checkout retry key is required');
+    if (!keys.isMock && (!restaurant.onlinePayEnabled || !/^rzp_test_[a-zA-Z0-9]+$/.test(keys.keyId))) {
+      throw new Error('Restaurant test checkout is unavailable');
+    }
 
     if (body.guestPhone) {
       const cust = await OrderRepository.upsertGuestCustomer(body.guestName || 'Guest', body.guestPhone);
@@ -221,7 +223,7 @@ export class PaymentService {
 
     const rewardEval = await evaluateCheckoutRewards({
       restaurantId,
-      customerId,
+      customerId: auth.userId || null,
       items: evalItems,
       subtotal,
       manualRewardCode: body.rewardCode,
@@ -237,59 +239,70 @@ export class PaymentService {
     );
     const amountPaise = Math.round(grandTotal * 100);
 
-    let razorpayOrderId = `order_prepaid_mock_${crypto.randomBytes(8).toString('hex')}`;
+    if (!Number.isSafeInteger(amountPaise) || amountPaise < 100) throw new Error('Invalid checkout amount');
+    // Persist the unique receipt and complete, priced basket under the table lock
+    // before contacting the gateway. An ambiguous response can only trigger GET.
+    const receipt = 'fm_' + crypto.randomUUID();
+    const reservedId = keys.isMock ? 'order_prepaid_mock_' + crypto.randomBytes(8).toString('hex') : receipt;
 
-    if (!keys.isMock) {
-      const basic = Buffer.from(`${keys.keyId}:${keys.keySecret}`).toString('base64');
-      const rzpRes = await fetch('https://api.razorpay.com/v1/orders', {
-        method: 'POST',
-        headers: {
-          Authorization: `Basic ${basic}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          amount: amountPaise,
-          currency: 'INR',
-          receipt: `ord_${Date.now()}`,
-          notes: { restaurantId, sessionId: sessionId || '', type: orderType },
-        }),
-      });
-      if (!rzpRes.ok) {
-        const text = await rzpRes.text();
-        throw new Error(`Razorpay order creation failed: ${text}`);
+    const order = await db.$transaction(async (tx) => {
+      if (sessionId) {
+        // Match the table lock used by administrative reset. A reset that wins
+        // first must prevent a late payment intent from reopening the session.
+        const active = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT s.id FROM "TableSession" s
+          JOIN "Table" t ON t.id = s."tableId"
+          JOIN "Floor" f ON f.id = t."floorId"
+          JOIN "Branch" b ON b.id = f."branchId"
+          WHERE s.id = ${sessionId}
+            AND b."restaurantId" = ${restaurantId}
+            AND s.status IN ('ACTIVE', 'BILL_REQUESTED')
+            AND t."isActive" = true
+          FOR UPDATE OF t, s
+        `;
+        if (active.length !== 1) throw new Error('Table session is no longer active');
       }
-      const rzpData = (await rzpRes.json()) as { id: string };
-      razorpayOrderId = rzpData.id;
-    }
-
-    const roundNumber = sessionId ? (await OrderRepository.countSessionOrders(sessionId)) + 1 : 1;
-
-    const order = await db.order.create({
-      data: {
-        sessionId,
-        customerId,
-        restaurantId,
-        type: orderType,
-        source: orderType === 'TAKEAWAY' ? 'TAKEAWAY_ONLINE' : 'QR_GUEST',
-        status: 'RECEIVED',
-        paymentStatus: 'PENDING',
-        gatewayOrderId: razorpayOrderId,
-        clientIdempotencyKey: body.clientIdempotencyKey || undefined,
-        roundNumber,
-        subtotal,
-        discountAmount,
-        appliedRewardCodeId: rewardEval.appliedRewardCode?.id || null,
-        appliedRewardLabel: rewardEval.summaryLabel,
-        loyaltyPointsUsed: rewardEval.pointsUsed,
-        taxAmount,
-        cgstAmount,
-        sgstAmount,
-        totalAmount: grandTotal,
-        notes: body.notes,
-        items: { create: orderItemsData },
-      },
-      include: { items: true },
+      const roundNumber = sessionId ? (await tx.order.count({ where: { sessionId } })) + 1 : 1;
+      return tx.order.create({
+        data: {
+          sessionId,
+          customerId,
+          restaurantId,
+          type: orderType,
+          source: orderType === 'TAKEAWAY' ? 'TAKEAWAY_ONLINE' : 'QR_GUEST',
+          status: 'RECEIVED',
+          paymentStatus: 'PENDING',
+          gatewayOrderId: reservedId,
+          clientIdempotencyKey: body.clientIdempotencyKey || undefined,
+          roundNumber,
+          subtotal,
+          discountAmount,
+          appliedRewardCodeId: rewardEval.appliedRewardCode?.id || null,
+          appliedRewardLabel: rewardEval.summaryLabel,
+          loyaltyPointsUsed: rewardEval.pointsUsed,
+          taxAmount,
+          cgstAmount,
+          sgstAmount,
+          totalAmount: grandTotal,
+          notes: body.notes,
+          items: { create: orderItemsData },
+          paymentAttempt: { create: {
+            receipt, requestHash, merchantKeyHash: merchantHash(keys.keyId),
+            state: keys.isMock ? 'LINKED' : 'CREATING',
+            providerOrderId: keys.isMock ? reservedId : null,
+            nextLookupAt: new Date(Date.now() + 30000),
+          } },
+        },
+        select: { id: true, paymentAttempt: true },
+      });
+    }).catch(err => {
+      if (err?.code === 'P2002') throw new Error('Checkout already in progress. Retry the same checkout shortly.');
+      throw err;
     });
+
+    const razorpayOrderId = keys.isMock ? reservedId : await bindProviderOrder(
+      order.paymentAttempt!, keys, amountPaise, { restaurantId, sessionId: sessionId || '', type: orderType }
+    );
 
     return {
       orderId: order.id,
@@ -317,6 +330,7 @@ export class PaymentService {
       where: { gatewayOrderId: params.razorpayOrderId },
       include: {
         items: true,
+        paymentAttempt: true,
         customer: {
           select: { name: true, phone: true },
         },
@@ -341,8 +355,11 @@ export class PaymentService {
     if (!restaurant) throw new Error('Restaurant not found');
 
     const keys = PaymentService.resolveRestaurantRazorpayKeys(restaurant);
-    if (keys.isMock && !isMockPaymentsAllowed()) {
-      throw new Error('Mock payment confirmation is disabled in this environment');
+    if (params.razorpayOrderId.startsWith('fm_') ||
+        (keys.isMock !== params.razorpayOrderId.startsWith('order_prepaid_mock_')) ||
+        (keys.isMock && (!/^pay_mock_\d+$/.test(params.razorpayPaymentId) || params.skipSignatureCheck)) ||
+        (order.paymentAttempt && order.paymentAttempt.merchantKeyHash !== merchantHash(keys.keyId))) {
+      throw new Error('Payment does not match this checkout');
     }
 
     if (!keys.isMock && !params.skipSignatureCheck) {
@@ -352,29 +369,53 @@ export class PaymentService {
         .digest('hex');
       const sig = params.razorpaySignature || '';
       if (
-        sig.length !== expected.length ||
+        !/^[a-f0-9]{64}$/.test(sig) ||
         !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))
       ) {
         throw new Error('Invalid Razorpay payment signature');
       }
     }
 
-    const resolvedMethod: 'UPI' | 'CARD' | 'CASH' =
-      params.paymentMethod ||
-      (!keys.isMock
-        ? await PaymentService.fetchRazorpayPaymentMethod(
-            keys.keyId,
-            keys.keySecret,
-            params.razorpayPaymentId
-          )
-        : 'UPI');
+    const duplicate = order.paymentStatus === 'CONFIRMED' && order.gatewayPaymentId === params.razorpayPaymentId;
+    const resolvedMethod = keys.isMock || duplicate ? 'UPI' : params.skipSignatureCheck
+      ? params.paymentMethod || 'UPI'
+      : mapRazorpayMethodToPaymentMethod(await verifyProviderCapture(
+          keys, params.razorpayOrderId, params.razorpayPaymentId, Math.round(Number(order.totalAmount) * 100)
+        ));
 
     // Atomic conditional claim inside $transaction prevents verify-client + webhook race
     const txResult = await db.$transaction(async (tx) => {
+      let activeTableId: string | undefined;
+      if (order.sessionId) {
+        const [active] = await tx.$queryRaw<Array<{ tableId: string }>>`
+          SELECT s."tableId" FROM "TableSession" s
+          JOIN "Table" t ON t.id = s."tableId"
+          JOIN "Floor" f ON f.id = t."floorId"
+          JOIN "Branch" b ON b.id = f."branchId"
+          WHERE s.id = ${order.sessionId} AND b."restaurantId" = ${order.restaurantId}
+            AND s.status IN ('ACTIVE', 'BILL_REQUESTED', 'PAYMENT_PENDING') AND t."isActive"
+          FOR UPDATE OF t, s`;
+        if (!active) {
+          const current = await tx.order.findUniqueOrThrow({ where: { id: order.id }, include: { items: true } });
+          if (current.paymentStatus === 'CONFIRMED' && current.gatewayPaymentId === params.razorpayPaymentId) {
+            return { alreadyConfirmed: true, updatedOrder: current };
+          }
+          await tx.paymentAttempt.updateMany({
+            where: { orderId: order.id, reviewPaymentId: null },
+            data: { state: 'REVIEW', reason: 'CAPTURE_AFTER_SESSION_CLOSE',
+              reviewPaymentId: params.razorpayPaymentId, updatedAt: new Date() },
+          });
+          return null;
+        }
+        activeTableId = active.tableId;
+      }
       const claimed = await tx.order.updateMany({
         where: {
           id: order.id,
-          paymentStatus: { not: 'CONFIRMED' },
+          sessionId: order.sessionId,
+          paymentStatus: 'PENDING',
+          status: 'RECEIVED',
+          gatewayOrderId: params.razorpayOrderId,
         },
         data: {
           paymentStatus: 'CONFIRMED',
@@ -387,9 +428,21 @@ export class PaymentService {
           where: { id: order.id },
           include: { items: true },
         });
+        if (existing.paymentStatus !== 'CONFIRMED' || existing.gatewayPaymentId !== params.razorpayPaymentId) {
+          await tx.paymentAttempt.updateMany({
+            where: { orderId: order.id, reviewPaymentId: null },
+            data: { state: 'REVIEW', reason: 'LATE_OR_CONFLICTING_CAPTURE',
+              reviewPaymentId: params.razorpayPaymentId, updatedAt: new Date() },
+          });
+          return null;
+        }
         return { alreadyConfirmed: true, updatedOrder: existing };
       }
 
+      await tx.paymentAttempt.updateMany({
+        where: { orderId: order.id, providerOrderId: params.razorpayOrderId },
+        data: { state: 'CONFIRMED', reason: null, updatedAt: new Date() },
+      });
       const seqUpdate = await tx.restaurant.update({
         where: { id: order.restaurantId },
         data: {
@@ -434,9 +487,21 @@ export class PaymentService {
         include: { items: true },
       });
 
-      if (order.session?.tableId) {
+      const inventoryPayload = await inventoryPayloadForItems(
+        tx,
+        order.restaurantId,
+        updatedOrder.items.map((item: any) => ({ menuItemId: item.menuItemId, quantity: item.quantity }))
+      );
+      await enqueueInventoryOperation(tx, {
+        orderId: updatedOrder.id,
+        restaurantId: order.restaurantId,
+        operation: 'DEDUCT',
+        payload: inventoryPayload,
+      });
+
+      if (activeTableId) {
         await tx.table.update({
-          where: { id: order.session.tableId },
+          where: { id: activeTableId },
           data: { status: 'ORDER_PENDING' },
         });
       }
@@ -444,6 +509,7 @@ export class PaymentService {
       return { alreadyConfirmed: false, updatedOrder };
     });
 
+    if (!txResult) throw new Error('Payment needs manual reconciliation. Contact the restaurant.');
     const confirmed = txResult.updatedOrder;
     const orderAccessKey = confirmed.type === 'TAKEAWAY' ? makeOrderAccessKey(confirmed.id) : undefined;
     const customerName = order.customer?.name || confirmed.orderedByName || 'Online Guest';
@@ -509,11 +575,6 @@ export class PaymentService {
       order: sanitized,
     });
 
-    InventoryService.deductForOrder(
-      confirmed.id,
-      confirmed.items.map((it) => ({ menuItemId: it.menuItemId, quantity: it.quantity }))
-    ).catch(() => {});
-
     const loyaltyResult = await completeOrderLoyaltyRewards({
       restaurantId: order.restaurantId,
       customerId: order.customerId,
@@ -538,8 +599,8 @@ export class PaymentService {
     return {
       ...sanitized,
       alreadyConfirmed: false,
-      loyaltyToken: loyaltyResult.loyaltyToken,
-      newlyUnlockedCodes: loyaltyResult.newlyUnlockedCodes,
+      loyaltyToken: null,
+      newlyUnlockedCodes: [],
     };
   }
 
@@ -554,7 +615,7 @@ export class PaymentService {
     const eventType = event.event;
     const entity = event.payload?.payment?.entity || event.payload?.order?.entity;
     const razorpayOrderId = entity?.order_id || event.payload?.order?.entity?.id;
-    const razorpayPaymentId = entity?.id || `wh_${Date.now()}`;
+    const razorpayPaymentId = event.payload?.payment?.entity?.id;
 
     // 1. Restaurant-scoped webhook route: verify using ONLY that restaurant's decrypted webhook secret
     if (restaurantIdParam) {
@@ -597,6 +658,7 @@ export class PaymentService {
         throw new Error('Webhook payment amount or currency mismatch');
       }
 
+      assertCapturedWebhook(entity, razorpayPaymentId, razorpayOrderId);
       const confirmed = await PaymentService.confirmPrepaidOrder({
         razorpayOrderId,
         razorpayPaymentId,
@@ -637,6 +699,7 @@ export class PaymentService {
           );
           throw new Error('Webhook payment amount or currency mismatch');
         }
+        assertCapturedWebhook(entity, razorpayPaymentId, razorpayOrderId);
         const confirmed = await PaymentService.confirmPrepaidOrder({
           razorpayOrderId,
           razorpayPaymentId,
@@ -682,6 +745,7 @@ export class PaymentService {
       throw new Error('Webhook subscription amount or currency mismatch');
     }
 
+    assertCapturedWebhook(entity, razorpayPaymentId, razorpayOrderId);
     const updated = await BillingService.verifyCheckout(sub.restaurantId, {
       razorpayOrderId,
       razorpayPaymentId,
@@ -693,6 +757,7 @@ export class PaymentService {
   /** Cancel abandoned unpaid prepaid draft orders older than `olderThanMinutes`. */
   static async cleanupAbandonedPrepaidOrders(olderThanMinutes = 30) {
     const cutoff = new Date(Date.now() - olderThanMinutes * 60 * 1000);
+    await reconcilePaymentAttempts();
     const res = await db.order.updateMany({
       where: {
         paymentStatus: 'PENDING',
@@ -705,6 +770,13 @@ export class PaymentService {
         paymentStatus: 'FAILED',
         cancelReason: 'Abandoned unpaid checkout expired (>30m)',
       },
+    });
+    await db.paymentAttempt.updateMany({
+      where: {
+        state: { in: ['LINKED', 'CREATING', 'UNKNOWN'] },
+        order: { paymentStatus: 'FAILED', status: 'CANCELLED' },
+      },
+      data: { state: 'REVIEW', reason: 'EXPIRED_UNCONFIRMED', updatedAt: new Date() },
     });
     return res.count;
   }

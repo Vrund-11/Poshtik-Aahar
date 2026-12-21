@@ -13,7 +13,7 @@ export function signLoyaltyToken(customerId: string, restaurantId: string): stri
   ).toString('base64url');
   const sig = crypto
     .createHmac('sha256', env.JWT_ACCESS_SECRET)
-    .update(`loyalty:${payload}`)
+    .update(`loyalty:v2:${payload}`)
     .digest('base64url');
   return `${payload}.${sig}`;
 }
@@ -26,7 +26,7 @@ export function verifyLoyaltyToken(
   if (!payload || !sig) return null;
   const expected = crypto
     .createHmac('sha256', env.JWT_ACCESS_SECRET)
-    .update(`loyalty:${payload}`)
+    .update(`loyalty:v2:${payload}`)
     .digest('base64url');
   try {
     if (

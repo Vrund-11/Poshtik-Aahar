@@ -1,7 +1,8 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '@hono/zod-validator';
-import { optionalAuthMiddleware } from '../../middleware/auth';
+import { authMiddleware, optionalAuthMiddleware } from '../../middleware/auth';
+import { db } from '@foodmart/database';
 import { rateLimit, getClientIp } from '../../middleware/rateLimit';
 import { TokenPayload } from '../../lib/jwt';
 import { PaymentService } from './payment.service';
@@ -63,6 +64,44 @@ paymentRouter.post(
     }
   }
 );
+
+// Staff review queue for payments that cannot safely settle automatically.
+paymentRouter.get('/review', authMiddleware(), async (c) => {
+  const user = c.get('user') as TokenPayload;
+  const staff = await db.staff.findUnique({
+    where: { id: user.userId },
+    select: { restaurantId: true, role: true, isActive: true },
+  });
+  if (!staff?.isActive || !['OWNER', 'MANAGER'].includes(staff.role)) {
+    return c.json({ success: false, message: 'Forbidden' }, 403);
+  }
+  const attempts = await db.paymentAttempt.findMany({
+    where: { state: 'REVIEW', order: { restaurantId: staff.restaurantId } },
+    include: {
+      order: { select: {
+        id: true, type: true, status: true, paymentStatus: true,
+        totalAmount: true, createdAt: true, tokenNumber: true,
+      } },
+    },
+    orderBy: { updatedAt: 'desc' },
+    take: 100,
+  });
+  return c.json({
+    success: true,
+    data: attempts.map(attempt => ({
+      receipt: attempt.receipt,
+      orderId: attempt.orderId,
+      providerOrderId: attempt.providerOrderId,
+      reviewPaymentId: attempt.reviewPaymentId,
+      reason: attempt.reason,
+      updatedAt: attempt.updatedAt,
+      order: {
+        ...attempt.order,
+        totalAmount: Number(attempt.order.totalAmount),
+      },
+    })),
+  });
+});
 
 // Primary per-restaurant Razorpay webhook route
 paymentRouter.post('/razorpay/webhook/:restaurantId', async (c) => {

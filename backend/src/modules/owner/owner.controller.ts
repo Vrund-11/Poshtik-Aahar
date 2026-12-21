@@ -437,31 +437,33 @@ router.patch('/tables/:id', zValidator('json', tableSchema.partial()), async (c)
     }
   }
 
-  const updated = await db.$transaction(async (tx) => {
-    const tbl = await tx.table.update({
-      where: { id },
-      data: body,
+  const result = await db.$transaction(async (tx) => {
+    // Serialize administrative resets for this table. Billable sessions must use checkout.
+    await tx.$queryRaw`SELECT id FROM "Table" WHERE id = ${id} FOR UPDATE`;
+    const activeSessions = await tx.tableSession.findMany({
+      where: { tableId: id, status: { not: 'CLOSED' } },
+      select: { id: true },
     });
-
+    if (activeSessions.length && (body.status === 'AVAILABLE' || body.isActive === false)) {
+      const sessionIds = activeSessions.map((session) => session.id);
+      const [orders, payments, billPayments] = await Promise.all([
+        tx.order.count({ where: { sessionId: { in: sessionIds } } }),
+        tx.sessionPayment.count({ where: { sessionId: { in: sessionIds } } }),
+        tx.billPayment.count({ where: { sessionId: { in: sessionIds } } }),
+      ]);
+      if (orders || payments || billPayments) return { conflict: true as const };
+    }
+    const tbl = await tx.table.update({ where: { id }, data: body });
     if (body.status === 'AVAILABLE') {
       await tx.tableSession.updateMany({
-        where: {
-          tableId: id,
-          status: {
-            not: 'CLOSED',
-          },
-        },
-        data: {
-          status: 'CLOSED',
-          closedAt: new Date(),
-        },
+        where: { tableId: id, status: { not: 'CLOSED' } },
+        data: { status: 'CLOSED', closedAt: new Date() },
       });
     }
-
-    return tbl;
+    return { conflict: false as const, table: tbl };
   });
-
-  return c.json({ success: true, message: 'Table updated successfully', data: updated });
+  if (result.conflict) return c.json({ success: false, message: 'Settle or cancel the open bill before resetting this table' }, 409);
+  return c.json({ success: true, message: 'Table updated successfully', data: result.table });
 });
 
 router.delete('/tables/:id', async (c) => {
@@ -482,13 +484,18 @@ router.delete('/tables/:id', async (c) => {
     return c.json({ success: false, message: 'Table not found or unauthorized' });
   }
 
-  // Deactivate instead of deleting
-  const updated = await db.table.update({
-    where: { id },
-    data: { isActive: false },
+  const result = await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "Table" WHERE id = ${id} FOR UPDATE`;
+    const openSession = await tx.tableSession.findFirst({
+      where: { tableId: id, status: { not: 'CLOSED' } },
+      select: { id: true },
+    });
+    if (openSession) return { conflict: true as const };
+    const updated = await tx.table.update({ where: { id }, data: { isActive: false } });
+    return { conflict: false as const, table: updated };
   });
-
-  return c.json({ success: true, message: 'Table deactivated successfully', data: updated });
+  if (result.conflict) return c.json({ success: false, message: 'Close the active session before deactivating this table' }, 409);
+  return c.json({ success: true, message: 'Table deactivated successfully', data: result.table });
 });
 
 // GET QR Code Deep Link
@@ -1462,7 +1469,7 @@ router.get('/analytics', async (c) => {
   const thirtyDaysStart = getIstWindowStart(29);
 
   // Batch 1 (2 queries instead of 8): single 30d order scan + single SQL rollup for counts
-  const [thirtyDayOrdersAll, summaryRows] = await Promise.all([
+  const [thirtyDayOrdersAll, summaryRows, settledRevenueRows] = await Promise.all([
     db.order.findMany({
       where: {
         restaurantId,
@@ -1494,6 +1501,29 @@ router.get('/analytics', async (c) => {
         (SELECT COUNT(*) FROM "Table" t INNER JOIN "Floor" f ON f."id" = t."floorId" INNER JOIN "Branch" b ON b."id" = f."branchId" WHERE b."restaurantId" = ${restaurantId} AND t."isActive" = true) AS total_tables,
         (SELECT COUNT(*) FROM "Table" t INNER JOIN "Floor" f ON f."id" = t."floorId" INNER JOIN "Branch" b ON b."id" = f."branchId" WHERE b."restaurantId" = ${restaurantId} AND t."isActive" = true AND t."status" <> 'AVAILABLE') AS active_tables,
         (SELECT COUNT(*) FROM "Complaint" WHERE "restaurantId" = ${restaurantId} AND "isResolved" = false) AS open_complaints
+    `,
+    db.$queryRaw<Array<{ settled_at: Date; amount: Prisma.Decimal }>>`
+      SELECT s."closedAt" AS settled_at, s."grandTotal" AS amount
+      FROM "TableSession" s
+      INNER JOIN "Table" t ON t.id = s."tableId"
+      INNER JOIN "Floor" f ON f.id = t."floorId"
+      INNER JOIN "Branch" b ON b.id = f."branchId"
+      INNER JOIN "SessionPayment" sp ON sp."sessionId" = s.id
+      WHERE b."restaurantId" = ${restaurantId}
+        AND s.status = 'CLOSED'
+        AND sp.status = 'CONFIRMED'
+        AND s."closedAt" >= ${thirtyDaysStart}
+        AND s."closedAt" <= ${todayEnd}
+      UNION ALL
+      SELECT p."confirmedAt" AS settled_at, o."totalAmount" AS amount
+      FROM "Payment" p
+      INNER JOIN "Order" o ON o.id = p."orderId"
+      WHERE o."restaurantId" = ${restaurantId}
+        AND o.type = 'TAKEAWAY'
+        AND o.status <> 'CANCELLED'
+        AND p.status = 'CONFIRMED'
+        AND p."confirmedAt" >= ${thirtyDaysStart}
+        AND p."confirmedAt" <= ${todayEnd}
     `,
   ]);
 
@@ -1558,8 +1588,15 @@ router.get('/analytics', async (c) => {
   );
 
   const todayOrderCount = todayOrders.length;
-  const todayRevenue = todayOrders.reduce((sum, o) => sum + Number(o.totalAmount), 0);
-  const yesterdayRevenue = yesterdayOrders.reduce((sum, o) => sum + Number(o.totalAmount), 0);
+  // Orders are operational activity; revenue is recognized only after settlement.
+  const todaySettlements = settledRevenueRows.filter(
+    (row) => row.settled_at >= todayStart && row.settled_at <= todayEnd
+  );
+  const yesterdaySettlements = settledRevenueRows.filter(
+    (row) => row.settled_at >= yesterdayStart && row.settled_at <= yesterdayEnd
+  );
+  const todayRevenue = todaySettlements.reduce((sum, row) => sum + Number(row.amount), 0);
+  const yesterdayRevenue = yesterdaySettlements.reduce((sum, row) => sum + Number(row.amount), 0);
   const revenueDeltaPct =
     yesterdayRevenue > 0
       ? Math.round(((todayRevenue - yesterdayRevenue) / yesterdayRevenue) * 1000) / 10
@@ -1588,10 +1625,13 @@ router.get('/analytics', async (c) => {
     dIst.setUTCDate(dIst.getUTCDate() - i);
     const key = dIst.toISOString().slice(0, 10);
     const dayOrders = recentOrders.filter((o) => toIstDate(new Date(o.createdAt)).toISOString().slice(0, 10) === key);
+    const daySettlements = settledRevenueRows.filter(
+      (row) => toIstDate(new Date(row.settled_at)).toISOString().slice(0, 10) === key
+    );
     weeklyRevenueByDay.push({
       date: key,
       label: dIst.toLocaleDateString('en-IN', { weekday: 'short', timeZone: 'UTC' }),
-      revenue: Math.round(dayOrders.reduce((s, o) => s + Number(o.totalAmount), 0) * 100) / 100,
+      revenue: Math.round(daySettlements.reduce((s, row) => s + Number(row.amount), 0) * 100) / 100,
       orders: dayOrders.length,
     });
   }

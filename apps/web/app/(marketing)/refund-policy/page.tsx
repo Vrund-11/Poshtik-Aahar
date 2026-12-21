@@ -42,8 +42,9 @@ export default function RefundPolicyPage() {
           <h2 className="text-lg font-bold text-[#1F1B10]">3. Diner Food Order Refunds</h2>
           <p>
             All dine-in and takeaway food payments go directly to the partner restaurant&apos;s own UPI or Razorpay
-            account. Any food cancellation, voided item, or refund request is handled directly by the respective
-            restaurant.
+            account. Foodmart does not initiate or process diner food-order refunds. Contact the respective restaurant
+            directly about cancellations, voided items, or refund requests; the restaurant handles and decides those
+            requests under its own policy and payment-provider process.
           </p>
         </section>
       </article>

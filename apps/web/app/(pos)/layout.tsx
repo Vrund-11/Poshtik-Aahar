@@ -193,6 +193,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
         { name: 'QR Cards', path: '/owner/qr-cards', icon: 'qr_code_2' },
         { name: 'Branches & Floor', path: '/owner/setup', icon: 'storefront' },
         { name: 'Billing & Plan', path: '/owner/billing', icon: 'credit_card' },
+        { name: 'Payment Review', path: '/owner/payment-review', icon: 'policy' },
         { name: 'Settings', path: '/owner/settings', icon: 'settings' },
       ],
     },
@@ -208,6 +209,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
     { name: 'Queue', path: '/manager/queue', icon: 'queue' },
     { name: 'Reservations', path: '/manager/reservations', icon: 'book_online' },
     { name: 'Takeaway', path: '/manager/takeaway', icon: 'local_mall' },
+    { name: 'Payment Review', path: '/owner/payment-review', icon: 'policy' },
     { name: 'Z-Report', path: '/owner/z-report', icon: 'receipt_long' },
   ];
 

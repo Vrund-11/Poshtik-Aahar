@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useTakeawayOrders } from '../../hooks/useTakeawayOrders';
 import { useUpdateOrderStatus } from '../../hooks/useUpdateOrderStatus';
+import { api } from '@foodmart/shared';
 import { printKotTicket } from '../../lib/thermalPrinter';
 import { Badge, Button, PageHeader } from '@/components/ui';
 
@@ -20,6 +21,7 @@ interface Order {
   tokenNumber?: string | null;
   kotNumber?: number | null;
   paymentStatus?: string;
+  gatewayOrderId?: string | null;
   orderedByName?: string | null;
   status: 'RECEIVED' | 'PREPARING' | 'READY' | 'DELIVERED' | 'CANCELLED';
   subtotal: number;
@@ -38,21 +40,52 @@ interface Order {
 export default function TakeawayManagement() {
   const { user } = useAuth();
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [pickupOrder, setPickupOrder] = useState<Order | null>(null);
+  const [tenderMethod, setTenderMethod] = useState<'CASH' | 'UPI' | 'CARD'>('CASH');
+  const [actionError, setActionError] = useState('');
+  const [actionPending, setActionPending] = useState(false);
 
-  const { data: rawOrders = [], isLoading: loading } = useTakeawayOrders(
+  const { data: rawOrders = [], isLoading: loading, isError: loadError, refetch } = useTakeawayOrders(
     user?.restaurantId || null
   );
   const orders = rawOrders as Order[];
 
   const updateStatusMutation = useUpdateOrderStatus();
-  const updating = updateStatusMutation.isPending;
+  const updating = actionPending || updateStatusMutation.isPending;
 
-  const handleUpdateStatus = async (id: string, status: Order['status']) => {
+  const handleTakeawayAction = async (id: string, action: 'accept' | 'reject' | 'ready') => {
+    setActionError('');
+    setActionPending(true);
     try {
-      await updateStatusMutation.mutateAsync({ orderId: id, status });
+      const result: any = await api.patch(`/takeaway/${id}/${action}`);
+      if (!result.success) throw new Error(result.message || 'Could not update takeaway order');
       setSelectedOrder(null);
-    } catch (e) {
-      console.error(e);
+      await refetch();
+    } catch (error: any) {
+      setActionError(error?.message || 'Could not update takeaway order. Please retry.');
+    } finally {
+      setActionPending(false);
+    }
+  };
+
+  const handlePickup = async () => {
+    if (!pickupOrder) return;
+    setActionError('');
+    setActionPending(true);
+    try {
+      if (pickupOrder.gatewayOrderId) {
+        if (pickupOrder.paymentStatus !== 'CONFIRMED') throw new Error('Online payment is still pending. Check the payment before handover.');
+        await updateStatusMutation.mutateAsync({ orderId: pickupOrder.id, status: 'DELIVERED' });
+      } else {
+        const result: any = await api.patch(`/takeaway/${pickupOrder.id}/paid`, { method: tenderMethod });
+        if (!result.success) throw new Error(result.message || 'Could not record payment');
+      }
+      setPickupOrder(null);
+      await refetch();
+    } catch (error: any) {
+      setActionError(error?.message || 'Pickup could not be completed. Please retry.');
+    } finally {
+      setActionPending(false);
     }
   };
 
@@ -97,6 +130,8 @@ export default function TakeawayManagement() {
         }
       />
 
+      {actionError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{actionError}</p>}
+      {loadError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">Could not load takeaway orders. <button type="button" className="underline" onClick={() => refetch()}>Retry</button></p>}
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4 animate-pulse">
           {[1, 2, 3, 4].map((i) => (
@@ -182,7 +217,8 @@ export default function TakeawayManagement() {
                     size="sm"
                     variant="outline"
                     className="w-full"
-                    onClick={() => handleUpdateStatus(o.id, 'READY')}
+                    disabled={updating}
+                    onClick={() => handleTakeawayAction(o.id, 'ready')}
                   >
                     Mark Ready
                   </Button>
@@ -216,9 +252,10 @@ export default function TakeawayManagement() {
                   <Button
                     size="sm"
                     className="w-full bg-[#15803D] hover:bg-[#166534]"
-                    onClick={() => handleUpdateStatus(o.id, 'DELIVERED')}
+                    disabled={updating}
+                    onClick={() => { setActionError(''); setTenderMethod('CASH'); setPickupOrder(o); }}
                   >
-                    Mark Picked Up
+                    {o.gatewayOrderId ? 'Confirm Pickup' : 'Collect Payment & Handover'}
                   </Button>
                 </div>
               ))
@@ -250,6 +287,42 @@ export default function TakeawayManagement() {
         </div>
       )}
 
+      {pickupOrder && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
+          <div role="dialog" aria-modal="true" aria-labelledby="pickup-title" className="bg-white w-full max-w-md rounded-xl border border-[#E7DDD0] p-5 space-y-4 shadow-lg">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 id="pickup-title" className="text-lg font-bold">Handover {orderCode(pickupOrder)}</h2>
+                <p className="text-sm text-[#5B4B41]">{pickupOrder.customer?.name || 'Takeaway Guest'}</p>
+              </div>
+              <button type="button" aria-label="Close pickup" disabled={updating} onClick={() => setPickupOrder(null)} className="text-[#5B4B41]">✕</button>
+            </div>
+            <p className="text-sm">Amount: <strong className="tabular-nums">₹{Number(pickupOrder.totalAmount).toFixed(2)}</strong></p>
+            {pickupOrder.gatewayOrderId ? (
+              <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800">Online payment confirmed. Hand over the parcel, then confirm pickup.</p>
+            ) : (
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-semibold">How did the guest pay?</legend>
+                <div className="flex flex-wrap gap-2">
+                  {(['CASH', 'UPI', 'CARD'] as const).map((method) => (
+                    <label key={method} className={`cursor-pointer rounded-lg border px-3 py-2 text-sm ${tenderMethod === method ? 'border-[#B02F00] bg-[#FFF4EE]' : 'border-[#DDD2C3]'}`}>
+                      <input type="radio" name="pickup-tender" value={method} checked={tenderMethod === method} onChange={() => setTenderMethod(method)} className="mr-2" />
+                      {method}
+                    </label>
+                  ))}
+                </div>
+                <p className="text-xs text-[#7C665B]">Confirm the payment in hand or on your UPI/card terminal before recording it.</p>
+              </fieldset>
+            )}
+            {actionError && <p role="alert" className="text-sm text-red-700">{actionError}</p>}
+            <div className="flex gap-2">
+              <Button variant="outline" className="flex-1" disabled={updating} onClick={() => setPickupOrder(null)}>Cancel</Button>
+              <Button className="flex-1" disabled={updating} onClick={handlePickup}>{updating ? 'Saving…' : pickupOrder.gatewayOrderId ? 'Confirm Pickup' : 'Record Paid & Picked Up'}</Button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {selectedOrder && (
         <div className="fixed inset-0 z-50 bg-black/45 flex items-center justify-center p-4">
           <div className="bg-white w-full max-w-lg rounded-xl border border-[#E7DDD0] p-5 space-y-4 shadow-lg text-xs">
@@ -269,8 +342,8 @@ export default function TakeawayManagement() {
               <p className="text-[#5B4B41] tabular-nums">Phone: {selectedOrder.customer.phone}</p>
             )}
             <div className="flex items-center gap-2">
-              <Badge tone={selectedOrder.paymentStatus === 'CONFIRMED' ? 'success' : 'warning'}>
-                {selectedOrder.paymentStatus === 'CONFIRMED' ? 'PAID ONLINE' : 'PAY AT COUNTER'}
+              <Badge tone={selectedOrder.gatewayOrderId && selectedOrder.paymentStatus === 'CONFIRMED' ? 'success' : 'warning'}>
+                {selectedOrder.gatewayOrderId && selectedOrder.paymentStatus === 'CONFIRMED' ? 'PAID ONLINE' : 'COLLECT AT COUNTER'}
               </Badge>
               <button
                 type="button"
@@ -282,7 +355,7 @@ export default function TakeawayManagement() {
                     tokenNumber: orderCode(selectedOrder),
                     customerName: selectedOrder.customer?.name || selectedOrder.orderedByName || 'Guest',
                     customerPhone: selectedOrder.customer?.phone,
-                    paidOnline: selectedOrder.paymentStatus === 'CONFIRMED',
+                    paidOnline: Boolean(selectedOrder.gatewayOrderId && selectedOrder.paymentStatus === 'CONFIRMED'),
                     notes: selectedOrder.notes,
                     createdAt: selectedOrder.createdAt,
                     items: selectedOrder.items,
@@ -309,19 +382,20 @@ export default function TakeawayManagement() {
               </div>
             </div>
 
+            {selectedOrder.gatewayOrderId && <p className="text-amber-800">Online payments cannot be rejected here. Review refunds with the payment provider.</p>}
             <div className="flex gap-2.5 pt-1">
               <Button
                 variant="outline"
                 className="flex-1"
-                disabled={updating}
-                onClick={() => handleUpdateStatus(selectedOrder.id, 'CANCELLED')}
+                disabled={updating || Boolean(selectedOrder.gatewayOrderId)}
+                onClick={() => handleTakeawayAction(selectedOrder.id, 'reject')}
               >
                 Reject Order
               </Button>
               <Button
                 className="flex-1"
                 disabled={updating}
-                onClick={() => handleUpdateStatus(selectedOrder.id, 'PREPARING')}
+                onClick={() => handleTakeawayAction(selectedOrder.id, 'accept')}
               >
                 Accept & Send to Kitchen
               </Button>

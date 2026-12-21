@@ -437,13 +437,13 @@ model TableSession {
   id             String        @id @default(cuid())
   tableId        String
   customerId     String?
-  guestToken     String        @unique @default(dbgenerated("gen_random_uuid()::text"))
+  guestToken     String        @unique @default(dbgenerated("(gen_random_uuid())::text"))
   guestName      String?
   guestPhone     String?
   verifyCode     String
   status         SessionStatus @default(PENDING_VERIFICATION)
   invoiceNumber  String?
-  billToken      String        @unique @default(dbgenerated("gen_random_uuid()::text"))
+  billToken      String        @unique @default(dbgenerated("(gen_random_uuid())::text"))
   discountAmount       Decimal       @db.Decimal(10, 2) @default(0)
   appliedRewardCodeId  String?
   appliedRewardLabel   String?
@@ -511,6 +511,7 @@ model Order {
   customer     Customer?     @relation(fields: [customerId], references: [id])
   items        OrderItem[]
   payment      Payment?
+  paymentAttempt PaymentAttempt?
 
   @@index([restaurantId, createdAt])
   @@index([sessionId, status])
@@ -916,17 +917,37 @@ model MenuItemRecipe {
 }
 
 model StockMovement {
-  id            String      @id @default(cuid())
-  rawMaterialId String
-  deltaQty      Decimal     @db.Decimal(10, 3)
-  reason        String
-  referenceId   String?
-  createdAt     DateTime    @default(now())
+  id             String      @id @default(cuid())
+  rawMaterialId  String
+  deltaQty       Decimal     @db.Decimal(10, 3)
+  reason         String
+  referenceId    String?
+  idempotencyKey String?     @unique
+  createdAt      DateTime    @default(now())
 
   rawMaterial   RawMaterial @relation(fields: [rawMaterialId], references: [id], onDelete: Cascade)
 
   @@index([rawMaterialId, createdAt])
   @@map("stock_movements")
+}
+
+model InventoryOperation {
+  id            String   @id @default(cuid())
+  idempotencyKey String  @unique
+  orderId       String
+  restaurantId  String
+  operation     String
+  payload       Json
+  status        String   @default("PENDING")
+  attempts      Int      @default(0)
+  nextAttemptAt DateTime @default(now())
+  lastError     String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([status, nextAttemptAt])
+  @@index([orderId, operation])
+  @@map("inventory_operations")
 }
 
 model StaffAttendance {
@@ -1058,4 +1079,23 @@ model DishRating {
   @@unique([orderId, menuItemId])
   @@index([restaurantId, menuItemId])
   @@map("dish_ratings")
+}
+
+// Created before contacting the merchant gateway. The receipt is also the recovery key.
+model PaymentAttempt {
+  receipt          String    @id
+  orderId          String    @unique
+  requestHash      String
+  merchantKeyHash  String
+  state            String    @default("CREATING")
+  providerOrderId  String?   @unique
+  reviewPaymentId  String?
+  reason           String?
+  lookups          Int       @default(0)
+  nextLookupAt     DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime  @default(now()) @db.Timestamptz(3)
+  order            Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([state, nextLookupAt])
+  @@map("payment_attempts")
 }

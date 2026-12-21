@@ -132,7 +132,11 @@ inventoryRouter.get('/recipes/:menuItemId', authMiddleware(), async (c) => {
 
   const menuItemId = c.req.param('menuItemId') || '';
   const recipes = await db.menuItemRecipe.findMany({
-    where: { menuItemId, rawMaterial: { restaurantId: staff.restaurantId } },
+    where: {
+      menuItemId,
+      menuItem: { category: { menu: { restaurantId: staff.restaurantId } } },
+      rawMaterial: { restaurantId: staff.restaurantId },
+    },
     include: { rawMaterial: true },
   });
 
@@ -171,8 +175,27 @@ inventoryRouter.put(
     const menuItemId = c.req.param('menuItemId') || '';
     const { ingredients } = c.req.valid('json');
 
-    await db.$transaction(async (tx) => {
-      await tx.menuItemRecipe.deleteMany({ where: { menuItemId } });
+    const { restaurantId } = staff;
+    const ids = ingredients.map(ingredient => ingredient.rawMaterialId);
+    if (new Set(ids).size !== ids.length) {
+      return c.json({ success: false, message: 'Use each ingredient only once' }, 400);
+    }
+    const result = await db.$transaction(async (tx) => {
+      // Lock the owned menu item before replacing its recipe, including a clear.
+      // This also serializes concurrent saves when the original recipe is empty.
+      const [item] = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT i.id FROM "MenuItem" i
+        JOIN "MenuCategory" c ON c.id = i."categoryId"
+        JOIN "Menu" m ON m.id = c."menuId"
+        WHERE i.id = ${menuItemId} AND m."restaurantId" = ${restaurantId}
+        FOR UPDATE OF i FOR SHARE OF c, m
+      `;
+      if (!item) return 'missing';
+      if (ids.length) {
+        const owned = await tx.rawMaterial.count({ where: { restaurantId, id: { in: ids } } });
+        if (owned !== ids.length) return 'invalid';
+      }
+      await tx.menuItemRecipe.deleteMany({ where: { menuItemId: item.id } });
       if (ingredients.length > 0) {
         await tx.menuItemRecipe.createMany({
           data: ingredients.map((ing) => ({
@@ -182,7 +205,10 @@ inventoryRouter.put(
           })),
         });
       }
+      return 'saved';
     });
+    if (result === 'missing') return c.json({ success: false, message: 'Menu item not found' }, 404);
+    if (result === 'invalid') return c.json({ success: false, message: 'Invalid recipe ingredient' }, 400);
 
     return c.json({ success: true, message: 'Recipe saved' });
   }

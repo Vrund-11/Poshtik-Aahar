@@ -199,6 +199,7 @@ export class TableRepository {
         },
         orders: {
           include: {
+            payment: true,
             items: {
               include: {
                 menuItem: true,
@@ -256,6 +257,7 @@ export class TableRepository {
         status: { not: 'CANCELLED' },
       },
       include: {
+        payment: true,
         items: {
           include: {
             menuItem: { select: { categoryId: true } },
@@ -343,6 +345,7 @@ export class TableRepository {
     restaurantId: string;
     customerId?: string | null;
     staffId: string;
+    expectedOrders: Array<{ id: string; updatedAt: Date }>;
     discountAmount: number;
     serviceCharge: number;
     cgstAmount: number;
@@ -375,9 +378,11 @@ export class TableRepository {
     } = params;
 
     return db.$transaction(async (tx) => {
+      // Capture and checkout creation take these same locks before touching order rows.
+      await tx.$queryRaw`SELECT id FROM "Table" WHERE id = ${tableId} FOR UPDATE`;
       // Atomic conditional claim prevents concurrent cashier double-clicks from bumping invoiceSeq twice
       const claimed = await tx.tableSession.updateMany({
-        where: { id: sessionId, status: { not: 'CLOSED' } },
+        where: { id: sessionId, tableId, status: { in: ['ACTIVE', 'BILL_REQUESTED', 'PAYMENT_PENDING'] } },
         data: {
           status: 'CLOSED',
           closedAt: new Date(),
@@ -387,14 +392,26 @@ export class TableRepository {
       if (claimed.count === 0) {
         const existing = await tx.tableSession.findUniqueOrThrow({
           where: { id: sessionId },
-          select: { invoiceNumber: true, billToken: true, grandTotal: true },
+          select: { status: true, invoiceNumber: true, billToken: true, grandTotal: true },
         });
+        if (existing.status !== 'CLOSED' || !existing.invoiceNumber) throw new Error('Session changed. Refresh the bill.');
         return {
           alreadyClosed: true,
           invoiceNumber: existing.invoiceNumber || '',
           billToken: existing.billToken,
           grandTotal: Number(existing.grandTotal || 0),
         };
+      }
+
+      // Lock and verify the exact priced set. A new draft, changed capture or void
+      // after the cashier preview must roll back the close before invoice allocation.
+      const current = await tx.$queryRaw<Array<{ id: string; updatedAt: Date }>>`
+        SELECT id, "updatedAt" FROM "Order"
+        WHERE "sessionId" = ${sessionId} AND status <> 'CANCELLED'
+        ORDER BY id FOR UPDATE`;
+      const expected = new Map(params.expectedOrders.map(o => [o.id, o.updatedAt.getTime()]));
+      if (current.length !== expected.size || current.some(o => expected.get(o.id) !== o.updatedAt.getTime())) {
+        throw new Error('Order or payment changed. Refresh the bill.');
       }
 
       const updatedRestaurant = await tx.restaurant.update({
@@ -458,40 +475,8 @@ export class TableRepository {
         });
       }
 
-      if (customerId) {
-        const loyaltyConfig = await tx.loyaltyConfig.findUnique({
-          where: { restaurantId },
-        });
-
-        if (loyaltyConfig && loyaltyConfig.isActive) {
-          const rate = Number(loyaltyConfig.pointsPerHundred);
-          const pointsEarned = (Number(grandTotal) / 100) * rate;
-
-          if (pointsEarned > 0) {
-            const loyaltyAccount = await tx.loyaltyAccount.upsert({
-              where: { customerId },
-              update: {
-                totalPoints: { increment: pointsEarned },
-              },
-              create: {
-                customerId,
-                totalPoints: pointsEarned,
-              },
-            });
-
-            await tx.loyaltyTransaction.create({
-              data: {
-                accountId: loyaltyAccount.id,
-                restaurantId,
-                points: pointsEarned,
-                type: 'EARNED',
-                description: `Earned from Invoice ${invoiceNumber}`,
-              },
-            });
-          }
-        }
-      }
-
+      // The service awards loyalty only on the outstanding rounds; gateway
+      // captures have already earned rewards and must not earn a second time.
       return { alreadyClosed: false, invoiceNumber, billToken: closedSession.billToken, grandTotal };
     });
   }

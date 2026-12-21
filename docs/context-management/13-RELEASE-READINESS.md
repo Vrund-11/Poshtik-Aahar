@@ -1,0 +1,29 @@
+# Release readiness ledger
+
+Updated 2026-12-21 for the active `refactor/v2` checkout. All entries below are evidence claims for this exact working tree. Existing staged changes have not been committed or overwritten.
+
+## Verified locally
+
+- Root unit suite: 37/37 passing.
+- Database/shared/backend/web builds: passing; web emits 63 routes.
+- Isolated PostgreSQL regressions: inventory retry and three-worker stale-claim recovery; owner settled revenue; QR/counter/payment table reset races; durable payment attempt create/recovery; pending order gate; takeaway manager/privacy gate; prepaid table balance; SaaS test-mode capture gate. Each test created its own disposable database, which was removed.
+- Original V3 baseline with representative restaurant, menu, table, order and confirmed payment data upgraded through four migrations. Data survived; Prisma schema diff was zero.
+- A custom PostgreSQL archive restored into a second disposable database with data and migration history intact. See `12-DATABASE-RECOVERY-DRILL.md`.
+- Clean Linux Docker `npm ci` installed both Linux native esbuild and Next SWC packages after lock repair. CI YAML parses with Prettier. Production dependency audit has 0 high/critical and 4 moderate findings.
+- Isolated PostgreSQL API checks now cover active owner/manager tenant isolation for the payment review queue and counter takeaway paid pickup appearing in completed orders (1/1 each; disposable databases removed).
+- Focused Playwright browser checks pass 3/3 for bill load failure, UPI link removal after payment notification, and takeaway due/cancelled labels. These use mocked API responses and a local Next development server; they are not a full shift test.
+- `git diff --check` passed.
+
+## Open release gates
+
+1. **First remote CI run:** push a reviewed branch and confirm `verify`, `postgres-regressions`, and `browser-ux` jobs pass. Local Docker only verified the install portion. Any skipped integration test must fail the job.
+2. **Payment operations:** the owner review queue lists `PaymentAttempt.REVIEW` items with tenant isolation, but it has no audited resolution action yet. Add an audit trail for refund, capture verification or no-capture closure. Test the recovery against real Razorpay **test** credentials; mock transport cannot prove provider behavior. Live keys and real money remain disabled.
+3. **Refund handling:** implement and test the agreed refund workflow before claiming automated refunds. Current policy is manual restaurant handling; see `11-REFUNDS-AND-RECONCILIATION.md`.
+4. **Production-like environment:** select hosting and storage when needed, configure secrets, HTTPS, Redis, job scheduling, monitoring and off-host backups. Run the Linux backup/restore scripts and a timed restore on that host. Oracle remains deferred.
+5. **End-to-end acceptance:** rehearse an entire restaurant shift with QR, POS, KDS, bill, split payment, cancellations, printer, offline recovery, admin onboarding and day-end reports on real devices and slow Wi-Fi. Run a restaurant pilot before a paid launch.
+6. **Performance and security:** capture repeatable order/payment/reporting p95 latency, throughput, memory and error rates under representative load. Address dependency findings and any failures found in pilot. There is no valid V1 versus V2 latency comparison yet.
+7. **Historical prepaid totals:** when restaurant tax or service-charge settings change after a prepaid round, the current table settlement fails closed if its old total cannot be reconstructed exactly. Store the required immutable charge snapshot before treating that scenario as automatically settleable.
+
+## Release rule
+
+Do not label Foodmart production ready or accept real payments while any payment, recovery, CI, security or pilot gate above is open. No single test suite can guarantee zero future bugs. The intended release criterion is passing checks with a rollback and recovery procedure that has been rehearsed.

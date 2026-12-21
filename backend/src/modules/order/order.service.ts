@@ -3,7 +3,6 @@ import { OrderRepository } from './order.repository';
 import { publish } from '../../lib/sse';
 import { computeGstTotals } from '../../lib/invoice';
 import { resolveServerItemPricing } from '../../lib/pricing';
-import { InventoryService } from '../inventory/inventory.service';
 import { sendPushToRestaurantStaff } from '../../lib/push';
 
 function sanitizeOrder(order: any) {
@@ -160,7 +159,6 @@ export class OrderService {
       items: sanitizedOrder.items,
     });
 
-    InventoryService.deductForOrder(order.id, orderItemsData).catch(() => {});
     sendPushToRestaurantStaff(restaurantId, {
       title: `New Order · Table ${session.table.number}`,
       body: `Round ${roundNumber} · ₹${sanitizedOrder.totalAmount}`,
@@ -306,7 +304,6 @@ export class OrderService {
           items: sanitizedOrder.items,
         });
 
-        InventoryService.deductForOrder(order.id, orderItemsData).catch(() => {});
         return sanitizedOrder;
       }
 
@@ -343,8 +340,7 @@ export class OrderService {
         items: sanitizedOrder.items,
       });
 
-      InventoryService.deductForOrder(order.id, orderItemsData).catch(() => {});
-      return sanitizedOrder;
+        return sanitizedOrder;
     }
 
     // TAKEAWAY / PARCEL ORDER
@@ -392,7 +388,6 @@ export class OrderService {
       items: sanitizedOrder.items,
     });
 
-    InventoryService.deductForOrder(order.id, orderItemsData).catch(() => {});
     sendPushToRestaurantStaff(data.restaurantId, {
       title: `New Counter Takeaway · ${tokenNumber}`,
       body: `₹${sanitizedOrder.totalAmount}`,
@@ -427,7 +422,6 @@ export class OrderService {
 
     const voided = await OrderRepository.voidOrder(orderId, reason, userId);
     const sanitized = sanitizeOrder(voided);
-    InventoryService.reverseForVoid(order.id).catch(() => {});
 
     if (order.sessionId) {
       publish(`table:${order.sessionId}`, 'ORDER_VOIDED', {

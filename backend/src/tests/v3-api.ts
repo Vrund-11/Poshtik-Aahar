@@ -193,20 +193,12 @@ async function run() {
   assert.equal(pubBill.status, 200);
   assert.ok((pubBill.body as any).data.invoiceNumber);
 
-  // V4 API checks: Loyalty HMAC token, 1-tap dish rating via X-Bill-Token, zero-login takeaway + key gate, 4-quadrant analytics, role permissions, zero-login reservation
-  const loyTok = (pubBill.body as any).data.loyaltyToken;
-  assert.ok(loyTok, 'Settled bill with customer must emit signed loyaltyToken');
-  const pubRewardsOk = await req(
-    `/loyalty/public-rewards?restaurantId=${restaurantId}&loyaltyToken=${encodeURIComponent(loyTok)}`
-  );
-  assert.equal(pubRewardsOk.status, 200);
-  assert.equal((pubRewardsOk.body as any).data.recognized, true);
-
-  const pubRewardsTampered = await req(
-    `/loyalty/public-rewards?restaurantId=${restaurantId}&loyaltyToken=${encodeURIComponent(loyTok + 'x')}`
-  );
-  assert.equal(pubRewardsTampered.status, 200);
-  assert.equal((pubRewardsTampered.body as any).data.recognized, false);
+  // Receipt access never grants a customer's loyalty credentials.
+  assert.equal((pubBill.body as any).data.loyaltyToken, null);
+  assert.deepEqual((pubBill.body as any).data.rewardCodes, []);
+  const pubRewardsAnonymous = await req(`/loyalty/public-rewards?restaurantId=${restaurantId}`);
+  assert.equal(pubRewardsAnonymous.status, 200);
+  assert.equal((pubRewardsAnonymous.body as any).data.recognized, false);
 
   const order1Id = (order1.body as any).data.id;
   const rateRes = await req('/ratings', {
@@ -375,7 +367,7 @@ async function run() {
   assert.equal(badWebhook.status, 400);
 
   // ───────────────────────────────────────────────────────────────────────────
-  // Concurrency Test 1: Simultaneous Razorpay /verify-client + /webhook/:restId
+  // Concurrency Test 1: Concurrent signed Razorpay webhook deliveries
   // Must confirm order ONCE, increment kotSeq & invoiceSeq by EXACTLY +1, and
   // reject tampered webhook amounts before confirmation.
   // ───────────────────────────────────────────────────────────────────────────
@@ -442,6 +434,7 @@ async function run() {
         payment: {
           entity: {
             id: racePaymentId,
+            status: 'captured', captured: true, amount_refunded: 0,
             order_id: raceGatewayOrderId,
             amount: 20000,
             currency: 'INR',
@@ -466,16 +459,11 @@ async function run() {
     const stillPending = await db.order.findUniqueOrThrow({ where: { id: raceOrderId } });
     assert.equal(stillPending.paymentStatus, 'PENDING');
 
-    // 1b. Simultaneous valid /verify-client + /webhook/:restaurantId race
+    // 1b. Concurrent signed delivery from the same provider
     const seqBeforeRace = await db.restaurant.findUniqueOrThrow({
       where: { id: restaurantId },
       select: { kotSeq: true, invoiceSeq: true },
     });
-
-    const validClientSig = crypto
-      .createHmac('sha256', testKeySecret)
-      .update(`${raceGatewayOrderId}|${racePaymentId}`)
-      .digest('hex');
 
     const validWebhookPayload = JSON.stringify({
       event: 'payment.captured',
@@ -483,6 +471,7 @@ async function run() {
         payment: {
           entity: {
             id: racePaymentId,
+            status: 'captured', captured: true, amount_refunded: 0,
             order_id: raceGatewayOrderId,
             amount: 21000,
             currency: 'INR',
@@ -496,28 +485,13 @@ async function run() {
       .update(validWebhookPayload)
       .digest('hex');
 
-    const [verifyRaceRes, webhookRaceRes] = await Promise.all([
-      req('/payments/razorpay/verify-client', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          razorpayOrderId: raceGatewayOrderId,
-          razorpayPaymentId: racePaymentId,
-          razorpaySignature: validClientSig,
-        }),
-      }),
-      req(`/payments/razorpay/webhook/${restaurantId}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-razorpay-signature': validWebhookSig,
-        },
-        body: validWebhookPayload,
-      }),
-    ]);
-
-    assert.equal(verifyRaceRes.status, 200, `verify-client failed: ${JSON.stringify(verifyRaceRes.body)}`);
-    assert.equal(webhookRaceRes.status, 200, `webhook failed: ${JSON.stringify(webhookRaceRes.body)}`);
+    const deliver = () => req(`/payments/razorpay/webhook/${restaurantId}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-razorpay-signature': validWebhookSig },
+      body: validWebhookPayload,
+    });
+    const responses = await Promise.all([deliver(), deliver()]);
+    for (const response of responses) assert.equal(response.status, 200, 'Signed delivery failed');
 
     const seqAfterRace = await db.restaurant.findUniqueOrThrow({
       where: { id: restaurantId },
@@ -526,12 +500,12 @@ async function run() {
     assert.equal(
       seqAfterRace.kotSeq,
       seqBeforeRace.kotSeq + 1,
-      `kotSeq must increment by exactly 1 during verify+webhook race (before=${seqBeforeRace.kotSeq}, after=${seqAfterRace.kotSeq})`
+      `kotSeq must increment by exactly 1 during duplicate webhook race (before=${seqBeforeRace.kotSeq}, after=${seqAfterRace.kotSeq})`
     );
     assert.equal(
       seqAfterRace.invoiceSeq,
       seqBeforeRace.invoiceSeq + 1,
-      `invoiceSeq must increment by exactly 1 during verify+webhook race (before=${seqBeforeRace.invoiceSeq}, after=${seqAfterRace.invoiceSeq})`
+      `invoiceSeq must increment by exactly 1 during duplicate webhook race (before=${seqBeforeRace.invoiceSeq}, after=${seqAfterRace.invoiceSeq})`
     );
   } finally {
     if (raceOrderId) {

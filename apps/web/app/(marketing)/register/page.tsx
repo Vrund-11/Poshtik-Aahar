@@ -34,10 +34,11 @@ export default function RegisterRestaurantPage() {
         phone,
         password,
       });
-      if (res.success && res.accessToken) {
-        setCookie('staff_token', res.accessToken);
-        window.location.href = '/owner/setup';
+      if (!res.success || !res.accessToken) {
+        throw new Error(res.message || 'Registration could not be completed. Please try again.');
       }
+      setCookie('staff_token', res.accessToken);
+      window.location.href = '/owner/setup';
     } catch (err: any) {
       setError(err.message || 'Registration failed');
     } finally {
@@ -59,12 +60,12 @@ export default function RegisterRestaurantPage() {
             Register Your Restaurant
           </h1>
           <p className="text-xs text-[#5B4B41]">
-            Get QR menu, Counter POS, Kitchen KOT & GST billing live in 60 seconds.
+            Create your account, then finish your menu, tax and outlet setup before taking orders.
           </p>
         </div>
 
         {error && (
-          <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+          <div role="alert" className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
             {error}
           </div>
         )}

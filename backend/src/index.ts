@@ -26,6 +26,7 @@ import { ownerRouter } from './modules/owner/owner.controller';
 import { billingRouter } from './modules/billing/billing.controller';
 import { paymentRouter } from './modules/payment/payment.controller';
 import { PaymentService } from './modules/payment/payment.service';
+import { startInventoryOperationWorker } from './modules/inventory/inventory-operations';
 import { offerRouter } from './modules/offer/offer.controller';
 import { crmRouter } from './modules/crm/crm.controller';
 import { ratingRouter } from './modules/rating/rating.controller';
@@ -195,6 +196,7 @@ app.route('/sse', sseRouter);
 
 // Periodic cleanup of abandoned unpaid prepaid draft orders (>30 min old)
 if (env.NODE_ENV !== 'test') {
+  startInventoryOperationWorker();
   const cleanupTimer = setInterval(() => {
     PaymentService.cleanupAbandonedPrepaidOrders(30).catch(() => {});
   }, 10 * 60 * 1000);

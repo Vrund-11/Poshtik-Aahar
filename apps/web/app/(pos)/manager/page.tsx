@@ -102,6 +102,7 @@ export default function ManagerFloorPlan() {
   const [actionMsg, setActionMsg] = useState('');
   const [showQrBox, setShowQrBox] = useState(false);
   const [upiVerified, setUpiVerified] = useState(false);
+  useEffect(() => { setUpiVerified(false); }, [activeTable?.id, discountAmount, paymentLegs]);
   const [lookupPhone, setLookupPhone] = useState('');
   const [lookupCustomer, setLookupCustomer] = useState<any>(null);
   const [settleRewardCode, setSettleRewardCode] = useState('');
@@ -123,34 +124,30 @@ export default function ManagerFloorPlan() {
   };
 
   const handlePreviewCodeAtDesk = async (codeStr: string) => {
-    if (!sessionDetails || !restaurantId) return;
+    if (!sessionDetails?.id || !restaurantId || sessionDetails.previewTotals?.paymentPending) return;
     setSettleRewardCode(codeStr);
     try {
-      const res: any = await api.post('/loyalty/preview', {
-        restaurantId,
+      const res: any = await api.post('/loyalty/apply-to-session', {
+        sessionId: sessionDetails.id,
         rewardCode: codeStr || undefined,
-        items: (sessionDetails.orders || [])
-          .filter((o: any) => o.status !== 'CANCELLED')
-          .flatMap((o: any) =>
-            (o.items || []).map((it: any) => ({ menuItemId: it.menuItemId, quantity: it.quantity }))
-          ),
       });
       if (res.success && res.data) {
-        setDiscountAmount(String(res.data.discountAmount || 0));
+        const evaluation = res.data.evaluation;
+        const preview = res.data.previewTotals;
+        setSessionDetails((current: any) => current ? { ...current, previewTotals: preview } : current);
+        setDiscountAmount(String(preview.unpaidDiscountAmount || 0));
         setSettleRewardMsg(
-          res.data.appliedRewardCode
-            ? `Applied ${res.data.appliedRewardCode.code} (−₹${res.data.discountAmount})`
-            : codeStr
-              ? 'Code invalid or inapplicable.'
-              : ''
+          evaluation?.appliedRewardCode
+            ? `Applied ${evaluation.appliedRewardCode.code} (−₹${preview.unpaidDiscountAmount})`
+            : codeStr ? 'Code invalid or inapplicable.' : ''
         );
-        const approxGrand = Math.max(
-          0,
-          Math.round((sessionSubtotal - (res.data.discountAmount || 0)) * 1.05)
-        );
-        setPaymentLegs([{ method: paymentLegs[0]?.method || 'UPI', amount: String(approxGrand) }]);
+        setPaymentLegs(preview.amountDue > 0
+          ? [{ method: paymentLegs[0]?.method || 'UPI', amount: String(preview.amountDue) }]
+          : []);
       }
-    } catch {}
+    } catch (error: any) {
+      setSettleRewardMsg(error?.message || 'Could not apply code');
+    }
   };
 
   const restaurantId = user?.restaurantId;
@@ -284,7 +281,7 @@ export default function ManagerFloorPlan() {
           if (detailsRes.success && detailsRes.data) {
             setSessionDetails(detailsRes.data);
             setDiscountAmount(
-              String(detailsRes.data.previewTotals?.discountAmount || detailsRes.data.discountAmount || 0)
+              String(detailsRes.data.previewTotals?.unpaidDiscountAmount ?? detailsRes.data.discountAmount ?? 0)
             );
             setSettleRewardCode('');
             setSettleRewardMsg('');
@@ -293,8 +290,8 @@ export default function ManagerFloorPlan() {
               .filter((o: any) => o.status !== 'CANCELLED')
               .reduce((s: number, o: any) => s + Number(o.subtotal), 0);
             const approxGrand =
-              detailsRes.data.previewTotals?.grandTotal ?? Math.round(activeSub * 1.05);
-            setPaymentLegs([{ method: 'UPI', amount: String(approxGrand || 0) }]);
+              detailsRes.data.previewTotals?.amountDue ?? Math.round(activeSub * 1.05);
+            setPaymentLegs(approxGrand > 0 ? [{ method: 'UPI', amount: String(approxGrand) }] : []);
           }
         }
       } catch {
@@ -400,7 +397,15 @@ export default function ManagerFloorPlan() {
 
   const handleConfirmSettle = async () => {
     if (!sessionDetails) return;
+    if (sessionDetails.previewTotals?.paymentPending) {
+      alert('A gateway payment is still pending. Reconcile it before closing the table.');
+      return;
+    }
     const isOfflineNow = typeof navigator !== 'undefined' && !navigator.onLine;
+    if ((isOfflineNow || sessionDetails.offlineOnly) && Number(sessionDetails.previewTotals?.prepaidAmount || 0) > 0) {
+      alert('Reconnect before closing a table with online payments.');
+      return;
+    }
     if ((isOfflineNow || sessionDetails.offlineOnly) && settleRewardCode.trim()) {
       alert('Loyalty reward code redemption requires an active internet connection. Clear the code to settle offline.');
       return;
@@ -413,23 +418,28 @@ export default function ManagerFloorPlan() {
     const settlePayload = {
       discountAmount: Number(discountAmount || 0),
       rewardCode: settleRewardCode.trim() || undefined,
-      payments: validPayments.length > 0 ? validPayments : undefined,
+      payments: validPayments,
       clientIdempotencyKey: key,
     };
     if (isOfflineNow || sessionDetails.offlineOnly) {
-      await queueSettlementOffline(
-        sessionDetails.id || undefined,
-        settlePayload,
-        sessionDetails.localSessionId
-      );
-      setSettleOpen(false);
-      setOfflineOverlayTables((prev) =>
-        prev.map((t) => (t.id === activeTable?.id ? { ...t, status: 'AVAILABLE' } : t))
-      );
-      setActionMsg(
-        `Saved offline (${sessionDetails.invoiceNumber || 'OFF-INV'}) — settlement will auto-sync when connection returns.`
-      );
-      setSubmitting(false);
+      try {
+        await queueSettlementOffline(
+          sessionDetails.id || undefined,
+          settlePayload,
+          sessionDetails.localSessionId
+        );
+        setSettleOpen(false);
+        setOfflineOverlayTables((prev) =>
+          prev.map((t) => (t.id === activeTable?.id ? { ...t, status: 'AVAILABLE' } : t))
+        );
+        setActionMsg(
+          `Saved offline (${sessionDetails.invoiceNumber || 'OFF-INV'}) — settlement will auto-sync when connection returns.`
+        );
+      } catch (error: any) {
+        setActionMsg(error?.message || 'Could not save the offline settlement. Keep the table open and retry.');
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
     try {
@@ -439,13 +449,15 @@ export default function ManagerFloorPlan() {
         setSettleOpen(false);
         fetchTablesLayout();
         fetchFloorsAndTables();
+      } else {
+        setActionMsg(res.message || 'Settlement failed. Verify the payment and retry.');
       }
     } catch (err: any) {
       const offline =
         (typeof navigator !== 'undefined' && !navigator.onLine) ||
         err?.message?.toLowerCase().includes('fetch') ||
         err?.message?.toLowerCase().includes('network');
-      if (offline) {
+      if (offline && Number(sessionDetails.previewTotals?.prepaidAmount || 0) === 0 && !settleRewardCode.trim()) {
         await queueSettlementOffline(
           sessionDetails.id || undefined,
           settlePayload,
@@ -454,7 +466,7 @@ export default function ManagerFloorPlan() {
         setSettleOpen(false);
         setActionMsg('Saved offline — settlement will auto-sync when connection returns.');
       } else {
-        alert(err.message || 'Settlement failed');
+        setActionMsg(err.message || 'Settlement failed. Verify the payment before retrying.');
       }
     } finally {
       setSubmitting(false);
@@ -519,7 +531,7 @@ export default function ManagerFloorPlan() {
   const otherCount = tables.length - availableCount - seatedCount - billCount;
 
   const sessionSubtotal = (sessionDetails?.orders || [])
-    .filter((o: any) => o.status !== 'CANCELLED')
+    .filter((o: any) => o.status !== 'CANCELLED' && (!o.gatewayOrderId || o.paymentStatus === 'CONFIRMED'))
     .reduce((sum: number, o: any) => sum + Number(o.subtotal), 0);
 
   const customerAppUrl = (typeof window !== 'undefined' ? window.location.origin : (process.env.NEXT_PUBLIC_WEB_URL || 'http://localhost:3000'));
@@ -986,9 +998,10 @@ export default function ManagerFloorPlan() {
                   </button>
                   <button
                     onClick={() => setSettleOpen(true)}
-                    className="w-full py-2.5 bg-[#B02F00] hover:bg-[#962800] text-white rounded-lg text-xs font-semibold"
+                    disabled={Boolean(sessionDetails.previewTotals?.paymentPending)}
+                    className="w-full py-2.5 bg-[#B02F00] hover:bg-[#962800] text-white rounded-lg text-xs font-semibold disabled:opacity-50"
                   >
-                    Settle & Split Payment
+                    {sessionDetails.previewTotals?.paymentPending ? 'Payment reconciliation pending' : 'Settle & Split Payment'}
                   </button>
                 </>
               )}
@@ -1079,10 +1092,21 @@ export default function ManagerFloorPlan() {
                 <span>Subtotal</span>
                 <span>₹{sessionSubtotal.toFixed(2)}</span>
               </div>
+              {Number(sessionDetails.previewTotals?.prepaidAmount || 0) > 0 && (
+                <div className="flex justify-between text-emerald-700 tabular-nums">
+                  <span>Already paid online</span>
+                  <span>₹{Number(sessionDetails.previewTotals.prepaidAmount).toFixed(2)}</span>
+                </div>
+              )}
+              <div className="flex justify-between font-bold tabular-nums">
+                <span>Amount due</span>
+                <span>₹{Number(sessionDetails.previewTotals?.amountDue ?? sessionDetails.previewTotals?.grandTotal ?? 0).toFixed(2)}</span>
+              </div>
               <div className="flex items-center justify-between gap-4">
-                <span className="font-semibold">Discount (₹)</span>
+                <label htmlFor="settle-discount" className="font-semibold">Discount (₹)</label>
                 <input
                   type="number"
+                  id="settle-discount"
                   value={discountAmount}
                   onChange={(e) => setDiscountAmount(e.target.value)}
                   className="w-28 border border-[#DDD2C3] rounded-lg px-2.5 py-1.5 text-right bg-white tabular-nums"
@@ -1103,6 +1127,7 @@ export default function ManagerFloorPlan() {
               {paymentLegs.map((leg, idx) => (
                 <div key={idx} className="flex gap-2">
                   <select
+                    aria-label={`Payment method for leg ${idx + 1}`}
                     value={leg.method}
                     onChange={(e) => {
                       const next = [...paymentLegs];
@@ -1116,7 +1141,10 @@ export default function ManagerFloorPlan() {
                     <option value="CARD">CARD</option>
                   </select>
                   <input
+                    aria-label={`Amount for payment leg ${idx + 1}`}
                     type="number"
+                    min="0"
+                    step="0.01"
                     value={leg.amount}
                     onChange={(e) => {
                       const next = [...paymentLegs];
@@ -1151,6 +1179,7 @@ export default function ManagerFloorPlan() {
                 onClick={handleConfirmSettle}
                 disabled={
                   submitting ||
+                  Boolean(sessionDetails.previewTotals?.paymentPending) ||
                   (paymentLegs.some((l) => l.method === 'UPI' && Number(l.amount) > 0) && !upiVerified)
                 }
                 className="flex-1 py-2.5 rounded-lg bg-[#B02F00] hover:bg-[#962800] text-white text-xs font-semibold disabled:opacity-50"

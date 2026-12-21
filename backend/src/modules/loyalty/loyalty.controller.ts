@@ -5,7 +5,7 @@ import { db } from '@foodmart/database';
 import { authMiddleware, optionalAuthMiddleware } from '../../middleware/auth';
 import { rateLimit } from '../../middleware/rateLimit';
 import { evaluateCheckoutRewards, verifyLoyaltyToken } from '../../lib/loyaltyEngine';
-import { computeGstTotals } from '../../lib/invoice';
+import { TableService } from '../table/table.service';
 
 import { clearAccessTokenCookie, clearRefreshTokenCookie } from '../../lib/cookie';
 
@@ -213,12 +213,12 @@ router.post(
       where: { id: body.sessionId },
       include: {
         table: { include: { floor: { include: { branch: true } } } },
-        orders: { where: { status: { not: 'CANCELLED' } }, include: { items: true } },
+        orders: { where: { status: { not: 'CANCELLED' }, gatewayOrderId: null }, include: { items: true } },
       },
     });
     if (!session) return c.json({ success: false, message: 'Session not found' }, 404);
 
-    const isStaff = user?.role && ['OWNER', 'MANAGER', 'CASHIER'].includes(user.role);
+    const isStaff = Boolean(user?.role && ['OWNER', 'MANAGER', 'CASHIER'].includes(user.role) && user.restaurantId === session.table.floor.branch.restaurantId);
     const isGuest = Boolean(guestToken && session.guestToken === guestToken);
     const isCust = Boolean(user?.userId && session.customerId === user.userId);
     if (!isStaff && !isGuest && !isCust) {
@@ -237,8 +237,9 @@ router.post(
 
     const parsedToken = verifyLoyaltyToken(body.loyaltyToken);
     const custId =
-      session.customerId ||
-      (parsedToken && parsedToken.restaurantId === restaurantId ? parsedToken.customerId : null);
+      parsedToken && parsedToken.restaurantId === restaurantId && parsedToken.customerId === session.customerId
+        ? parsedToken.customerId
+        : null;
 
     const evalRes = await evaluateCheckoutRewards({
       restaurantId,
@@ -263,8 +264,12 @@ router.post(
       },
     });
 
-    const taxConfig = await db.taxConfig.findUnique({ where: { restaurantId } });
-    const previewTotals = computeGstTotals(subtotal, taxConfig, evalRes.discountAmount);
+    const details = await TableService.getSessionDetails(session.id, {
+      userId: user?.userId,
+      role: user?.role,
+      guestToken,
+    });
+    const previewTotals = details.previewTotals;
 
     return c.json({
       success: true,

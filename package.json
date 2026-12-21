@@ -15,7 +15,7 @@
     "dev": "npx turbo dev --filter=backend --filter=web",
     "dev:web": "npm run dev --workspace=apps/web",
     "build": "npx turbo build",
-    "test": "npx tsx --test backend/src/tests/v3-unit.ts",
+    "test": "npx tsx --test backend/src/tests/v3-unit.ts backend/src/tests/inventory-tenancy-unit.ts backend/src/tests/guest-loyalty-unit.ts backend/src/tests/payment-retry-auth-unit.ts backend/src/tests/inventory-operations-unit.ts backend/src/tests/payment-attempts-unit.ts",
     "lint": "npx turbo lint",
     "typecheck": "npx turbo typecheck",
     "format": "npx prettier --write \"**/*.{ts,tsx,js,jsx,json,md}\"",
@@ -24,13 +24,12 @@
     "db:seed": "npm run seed --workspace=prisma"
   },
   "devDependencies": {
-    "drizzle-orm": "0.45.4",
-    "pg": "8.23.1",
-    "@types/pg": "8.23.1",
-    "@next/swc-win32-x64-msvc": "^16.2.10",
     "@playwright/test": "^1.65.2",
+    "@types/pg": "8.23.1",
     "autoprefixer": "^10.5.2",
+    "drizzle-orm": "0.45.4",
     "eslint": "^8.57.0",
+    "pg": "8.23.1",
     "postcss": "^8.5.16",
     "prettier": "^3.3.2",
     "prisma": "^5.15.0",
@@ -40,5 +39,8 @@
   "dependencies": {
     "@swc/helpers": "^0.5.23",
     "zod": "4.6.7"
+  },
+  "optionalDependencies": {
+    "@esbuild/linux-x64": "0.28.1"
   }
 }

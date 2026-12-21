@@ -37,8 +37,10 @@ jobs:
       - name: Generate Prisma 5 client
         run: ./node_modules/.bin/prisma generate --schema=prisma/schema.prisma
 
-      - name: Build @foodmart/shared
-        run: npm run build --workspace=packages/shared
+      - name: Build database and shared packages
+        run: |
+          npm run build --workspace=packages/database
+          npm run build --workspace=packages/shared
 
       - name: Typecheck backend & web
         run: |
@@ -53,3 +55,98 @@ jobs:
           npm run build --workspace=backend
           npm run build --workspace=apps/web
           npm run build --workspace=apps/operations
+
+  postgres-regressions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: foodmart_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d foodmart_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      JWT_ACCESS_SECRET: test-access-secret-minimum-32-chars-long
+      JWT_REFRESH_SECRET: test-refresh-secret-minimum-32-chars-long
+      AUTH_PEPPER: test-auth-pepper-minimum-32-chars-long
+      PASSWORD_RESET_SECRET: test-reset-secret-minimum-32-chars-long
+      ENCRYPTION_KEY: test-encryption-key-minimum-32-chars-long
+      ALLOW_MOCK_PAYMENTS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Generate Prisma client
+        run: ./node_modules/.bin/prisma generate --schema=prisma/schema.prisma
+      - name: Build database and shared packages
+        run: |
+          npm run build --workspace=packages/database
+          npm run build --workspace=packages/shared
+      - name: Run isolated database regressions
+        env:
+          ALLOW_SEEDED_DB_TESTS: "true"
+        run: |
+          set -euo pipefail
+          cases=(
+            "foodmart_inventory_check_20261214:backend/src/tests/inventory-operations-api.ts:test"
+            "foodmart_inventory_concurrency_20261216:backend/src/tests/inventory-operations-concurrency-api.ts:test"
+            "foodmart_order_pending_gate_20261216:backend/src/tests/order-pending-gate-api.ts:test"
+            "foodmart_takeaway_gate_ci:backend/src/tests/takeaway-gate-api.ts:test"
+            "foodmart_payment_review_ci:backend/src/tests/payment-review-api.ts:test"
+            "foodmart_saas_billing_gate_20261216:backend/src/tests/saas-billing-gate-api.ts:test"
+            "foodmart_analytics_regression_ci:backend/src/tests/owner-analytics-revenue-api.ts:test"
+            "foodmart_payment_attempts_20261216:backend/src/tests/payment-attempts-api.ts:development"
+            "foodmart_payment_attempts_2026121602:backend/src/tests/prepaid-table-api.ts:development:true"
+            "foodmart_tenancy_ci:backend/src/tests/inventory-tenancy-api.ts:test"
+            "foodmart_table_reset_ci:backend/src/tests/table-reset-race-api.ts:test"
+            "foodmart_counter_reset_ci:backend/src/tests/counter-reset-race-api.ts:test"
+            "foodmart_payment_reset_ci:backend/src/tests/payment-reset-race-api.ts:development:true"
+          )
+          for entry in "${cases[@]}"; do
+            IFS=: read -r db_name test_file test_mode mock_mode <<< "$entry"
+            createdb "$db_name"
+            export DATABASE_URL="postgresql://postgres:postgres@127.0.0.1:5432/$db_name"
+            ./node_modules/.bin/prisma migrate deploy --schema=prisma/schema.prisma
+            test_output=$(NODE_ENV="$test_mode" ALLOW_MOCK_PAYMENTS="${mock_mode:-false}" USE_MEMORY_CACHE=true ./node_modules/.bin/tsx --test --test-reporter=tap "$test_file")
+            printf '%s\n' "$test_output"
+            grep -q '^# skipped 0' <<< "$test_output"
+            grep -Eq '^# pass [1-9][0-9]*' <<< "$test_output"
+            dropdb "$db_name"
+          done
+
+  browser-ux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_PUBLIC_USE_SAME_ORIGIN_PROXY: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Install browser
+        run: ./node_modules/.bin/playwright install --with-deps chromium --only-shell
+      - name: Build shared packages
+        run: |
+          ./node_modules/.bin/prisma generate --schema=prisma/schema.prisma
+          npm run build --workspace=packages/database
+          npm run build --workspace=packages/shared
+      - name: Check guest payment and tracking UX
+        run: ./node_modules/.bin/playwright test --config=playwright.ux.config.ts

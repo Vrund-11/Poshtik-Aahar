@@ -1,4 +1,4 @@
-﻿-- CreateEnum
+-- CreateEnum
 CREATE TYPE "Plan" AS ENUM ('TRIAL', 'BASIC', 'GROWTH', 'SUSPENDED');
 
 -- CreateEnum

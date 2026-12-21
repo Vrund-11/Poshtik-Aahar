@@ -24,6 +24,53 @@ function buildThreeCodes(correctCode: string): string[] {
   return codes.sort(() => Math.random() - 0.5);
 }
 
+type BillOrder = Omit<Awaited<ReturnType<typeof TableRepository.getActiveSessionOrders>>[number], 'items'>;
+type Tender = { amount: number; method: 'CASH' | 'UPI' | 'CARD'; reference?: string };
+
+export function calculateTableBill(orders: BillOrder[], tax: Parameters<typeof computeGstTotals>[1], discount: number) {
+  const outstanding = orders.filter(o => !o.gatewayOrderId).reduce((sum, o) => sum + Number(o.subtotal), 0);
+  const due = computeGstTotals(outstanding, tax, discount);
+  const totals = {
+    ...due, amountDue: due.grandTotal, unpaidDiscountAmount: due.discountAmount,
+    prepaidAmount: 0, paymentPending: false,
+  };
+  const captured: Tender[] = [];
+  for (const order of orders) {
+    if (!order.gatewayOrderId) continue;
+    const amount = Number(order.totalAmount);
+    const payment = order.payment;
+    if (!order.gatewayPaymentId || order.paymentStatus !== 'CONFIRMED' ||
+        payment?.status !== 'CONFIRMED' || !payment.confirmedAt || Number(payment.amount) !== amount) {
+      totals.paymentPending = true;
+      continue;
+    }
+    // Preserve the booked tax and total. Refuse to invent a historical service
+    // charge when the current configuration would produce impossible rounding.
+    const subtotal = Number(order.subtotal);
+    const applied = Number(order.discountAmount);
+    const cgst = Number(order.cgstAmount);
+    const sgst = Number(order.sgstAmount);
+    const service = computeGstTotals(subtotal, tax, applied).serviceCharge;
+    const roundOff = Number((amount - subtotal + applied - cgst - sgst - service).toFixed(2));
+    if (Math.abs(roundOff) > 0.5) totals.paymentPending = true;
+    totals.subtotal += subtotal;
+    totals.discountAmount += applied;
+    totals.serviceCharge += service;
+    totals.cgstAmount += cgst;
+    totals.sgstAmount += sgst;
+    totals.taxAmount += cgst + sgst;
+    totals.roundOff += roundOff;
+    totals.grandTotal += amount;
+    totals.prepaidAmount += amount;
+    captured.push({ amount, method: payment.method, reference: order.gatewayPaymentId });
+  }
+  for (const key of ['subtotal', 'discountAmount', 'serviceCharge', 'cgstAmount',
+    'sgstAmount', 'taxAmount', 'roundOff', 'grandTotal', 'prepaidAmount'] as const) {
+    totals[key] = Number(totals[key].toFixed(2));
+  }
+  return { totals, captured };
+}
+
 export class TableService {
   static async assertStaffForRestaurant(
     userId: string | undefined,
@@ -416,11 +463,20 @@ export class TableService {
       amount: Number(p.amount),
     }));
 
-    const activeSubtotal = session.orders
-      .filter((o) => o.status !== 'CANCELLED')
-      .reduce((sum, o) => sum + Number(o.subtotal), 0);
     const taxConfig = await TableRepository.getTaxConfig(session.table.floor.branch.restaurantId);
-    const previewTotals = computeGstTotals(activeSubtotal, taxConfig, Number(session.discountAmount || 0));
+    const active = session.orders.filter(o => o.status !== 'CANCELLED');
+    const { totals: previewTotals } = calculateTableBill(active, taxConfig, Number(session.discountAmount || 0));
+    if (session.status === 'CLOSED') {
+      // Closed discounts already include the captured rounds.
+      previewTotals.amountDue = 0;
+      previewTotals.grandTotal = Number(session.grandTotal);
+      previewTotals.discountAmount = Number(session.discountAmount);
+      previewTotals.serviceCharge = Number(session.serviceCharge);
+      previewTotals.cgstAmount = Number(session.cgstAmount);
+      previewTotals.sgstAmount = Number(session.sgstAmount);
+      previewTotals.taxAmount = Number((previewTotals.cgstAmount + previewTotals.sgstAmount).toFixed(2));
+      previewTotals.roundOff = Number(session.roundOff);
+    }
 
     return {
       ...session,
@@ -472,10 +528,8 @@ export class TableService {
         floorName: 'Takeaway',
         guestName: takeaway.customer?.name || 'Walk-In Guest',
         guestPhone: takeaway.customer?.phone || null,
-        loyaltyToken: takeaway.customerId
-          ? signLoyaltyToken(takeaway.customerId, takeaway.restaurantId)
-          : null,
-        rewardCodes: rewardCodes.map((r) => ({ ...r, rewardValue: Number(r.rewardValue) })),
+        loyaltyToken: null,
+        rewardCodes: [],
         closedAt: takeaway.createdAt,
         createdAt: takeaway.createdAt,
         restaurant: {
@@ -573,8 +627,8 @@ export class TableService {
       floorName: session.table.floor.name,
       guestName: session.guestName || session.customer?.name || 'Guest',
       guestPhone: session.guestPhone || session.customer?.phone || null,
-      loyaltyToken: session.customerId ? signLoyaltyToken(session.customerId, restaurant.id) : null,
-      rewardCodes: rewardCodes.map((r) => ({ ...r, rewardValue: Number(r.rewardValue) })),
+      loyaltyToken: null,
+      rewardCodes: [],
       closedAt: session.closedAt,
       createdAt: session.createdAt,
       restaurant: {
@@ -684,11 +738,10 @@ export class TableService {
     await TableService.assertSessionAccess(auth, session);
 
     const orders = await TableRepository.getActiveSessionOrders(id);
-    const subtotal = orders.reduce((sum, o) => sum + Number(o.subtotal), 0);
-
     const restaurantId = session.table.floor.branch.restaurantId;
     const taxConfig = await TableRepository.getTaxConfig(restaurantId);
-    const totals = computeGstTotals(subtotal, taxConfig, Number(session.discountAmount || 0));
+    const { totals } = calculateTableBill(orders, taxConfig, Number(session.discountAmount || 0));
+    if (totals.paymentPending) throw new Error('Resolve pending gateway payments before requesting a bill');
 
     await TableRepository.updateSessionStatus(id, 'BILL_REQUESTED');
     await TableRepository.updateTableStatus(session.tableId, 'BILL_REQUESTED');
@@ -863,7 +916,8 @@ export class TableService {
       'SETTLE'
     );
 
-    const orders = await TableRepository.getActiveSessionOrders(id);
+    const activeOrders = await TableRepository.getActiveSessionOrders(id);
+    const orders = activeOrders.filter(o => !o.gatewayOrderId);
     const subtotal = orders.reduce((sum, o) => sum + Number(o.subtotal), 0);
 
     const evalItems = orders.flatMap((o) =>
@@ -921,26 +975,27 @@ export class TableService {
     }
 
     const taxConfig = await TableRepository.getTaxConfig(restaurantId);
-    const {
-      discountAmount,
-      serviceCharge,
-      cgstAmount,
-      sgstAmount,
-      roundOff,
-      grandTotal,
-    } = computeGstTotals(subtotal, taxConfig, autoDiscount);
-
-    const payments =
-      settleData?.payments && settleData.payments.length > 0
-        ? settleData.payments
-        : [{ amount: grandTotal, method: 'UPI' as const }];
-
-    const totalPaid = payments.reduce((sum, p) => sum + Number(p.amount), 0);
-    if (totalPaid + 0.01 < grandTotal) {
-      throw new Error(`Paid amount (₹${totalPaid}) is less than Grand Total (₹${grandTotal})`);
+    const { totals, captured } = calculateTableBill(activeOrders, taxConfig, autoDiscount);
+    if (totals.paymentPending) throw new Error('Resolve pending gateway payments before closing the table');
+    const { discountAmount, serviceCharge, cgstAmount, sgstAmount, roundOff, grandTotal, amountDue } = totals;
+    const tendered = settleData?.payments || [];
+    if (captured.length && amountDue === 0 && tendered.length) {
+      throw new Error('Already prepaid. Do not collect another payment.');
     }
-
-    const changeToReturn = Number(Math.max(0, totalPaid - grandTotal).toFixed(2));
+    if (captured.length && amountDue > 0 && !tendered.length) {
+      throw new Error('Enter payment for the outstanding balance');
+    }
+    const remaining: Tender[] = tendered.length
+      ? tendered.map(p => ({ ...p }))
+      : captured.length ? [] : [{ amount: amountDue, method: 'UPI' }];
+    const paid = remaining.reduce((sum, line) => sum + Math.round(line.amount * 100), 0);
+    const change = paid - Math.round(amountDue * 100);
+    if (change < 0) throw new Error(`Payment is below outstanding balance (₹${amountDue})`);
+    if (captured.length && change > 0) {
+      throw new Error(`Enter only the outstanding balance (₹${amountDue}) for a partially prepaid bill`);
+    }
+    const changeToReturn = change / 100;
+    const payments = [...captured, ...remaining];
 
     const txRes = await TableRepository.closeSessionTransaction({
       sessionId: id,
@@ -948,6 +1003,7 @@ export class TableService {
       restaurantId,
       customerId: session.customerId,
       staffId: staff?.id || userId,
+      expectedOrders: activeOrders,
       discountAmount,
       serviceCharge,
       cgstAmount,
@@ -977,10 +1033,10 @@ export class TableService {
       };
     }
 
-    const loyaltyResult = await completeOrderLoyaltyRewards({
+    const loyaltyResult = !orders.length ? { newlyUnlockedCodes: [] } : await completeOrderLoyaltyRewards({
       restaurantId,
       customerId: session.customerId,
-      grandTotal,
+      grandTotal: amountDue,
       items: orders.flatMap((o) =>
         o.items.map((it) => ({ menuItemId: it.menuItemId, quantity: it.quantity, name: it.name }))
       ),
@@ -1004,7 +1060,7 @@ export class TableService {
       invoiceNumber,
       billToken,
       grandTotal,
-      loyaltyToken: loyaltyResult.loyaltyToken,
+      loyaltyToken: null,
       newlyUnlockedCodes: loyaltyResult.newlyUnlockedCodes,
     });
     publish(`table:${id}`, 'SESSION_CLOSED', {
@@ -1026,7 +1082,7 @@ export class TableService {
       billToken,
       grandTotal,
       changeToReturn,
-      loyaltyToken: loyaltyResult.loyaltyToken,
+      loyaltyToken: null,
       newlyUnlockedCodes: loyaltyResult.newlyUnlockedCodes,
       guestName: session.guestName || session.customer?.name || null,
       guestPhone: session.guestPhone || session.customer?.phone || null,
