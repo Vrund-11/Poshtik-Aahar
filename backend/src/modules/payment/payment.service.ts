@@ -407,6 +407,17 @@ export class PaymentService {
             data: { state: 'REVIEW', reason: 'CAPTURE_AFTER_SESSION_CLOSE',
               reviewPaymentId: params.razorpayPaymentId, updatedAt: new Date() },
           });
+          if (order.paymentAttempt) await tx.paymentReviewEvent.createMany({
+            data: [{
+              receipt: order.paymentAttempt.receipt, orderId: order.id, restaurantId: order.restaurantId,
+              eventType: 'CAPTURE_OBSERVED', paymentId: params.razorpayPaymentId,
+              providerOrderId: params.razorpayOrderId,
+              amountPaise: Math.round(Number(order.totalAmount) * 100),
+              evidence: { source: keys.isMock ? 'local_mock' : params.skipSignatureCheck ? 'signed_webhook' : 'provider_fetch' },
+              dedupeKey: `${order.paymentAttempt.receipt}:capture:${params.razorpayPaymentId}`,
+              reason: 'CAPTURE_AFTER_SESSION_CLOSE',
+            }], skipDuplicates: true,
+          });
           return null;
         }
         activeTableId = active.tableId;
@@ -435,6 +446,17 @@ export class PaymentService {
             where: { orderId: order.id, reviewPaymentId: null },
             data: { state: 'REVIEW', reason: 'LATE_OR_CONFLICTING_CAPTURE',
               reviewPaymentId: params.razorpayPaymentId, updatedAt: new Date() },
+          });
+          if (order.paymentAttempt) await tx.paymentReviewEvent.createMany({
+            data: [{
+              receipt: order.paymentAttempt.receipt, orderId: order.id, restaurantId: order.restaurantId,
+              eventType: 'CAPTURE_OBSERVED', paymentId: params.razorpayPaymentId,
+              providerOrderId: params.razorpayOrderId,
+              amountPaise: Math.round(Number(order.totalAmount) * 100),
+              evidence: { source: keys.isMock ? 'local_mock' : params.skipSignatureCheck ? 'signed_webhook' : 'provider_fetch' },
+              dedupeKey: `${order.paymentAttempt.receipt}:capture:${params.razorpayPaymentId}`,
+              reason: 'LATE_OR_CONFLICTING_CAPTURE',
+            }], skipDuplicates: true,
           });
           return null;
         }

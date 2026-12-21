@@ -61,7 +61,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:18
+        image: postgres:16
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -128,6 +128,8 @@ jobs:
             grep -Eq '^# pass [1-9][0-9]*' <<< "$test_output"
             dropdb "$db_name"
           done
+      - name: Drill portable database backup and restore
+        run: bash scripts/test-backup-restore.sh
 
   browser-ux:
     runs-on: ubuntu-latest

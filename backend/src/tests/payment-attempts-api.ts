@@ -30,6 +30,7 @@ test('concurrent creates, lost responses, duplicate capture and late payment rec
   t.after(async () => {
     globalThis.fetch = original;
     try {
+      await db.paymentReviewEvent.deleteMany({ where: { restaurantId } });
       await db.payment.deleteMany({ where: { order: { restaurantId } } });
       await db.orderItem.deleteMany({ where: { order: { restaurantId } } });
       await db.order.deleteMany({ where: { restaurantId } });
@@ -102,6 +103,15 @@ test('concurrent creates, lost responses, duplicate capture and late payment rec
   assert.equal(late.reviewPaymentId, 'pay_1');
   assert.equal(await db.payment.count({ where: { orderId: second.orderId } }), 0);
   assert.equal((await db.order.findUniqueOrThrow({ where: { id: second.orderId } })).status, 'CANCELLED');
+  const conflictingPayload = JSON.stringify({ event: 'payment.captured', payload: { payment: {
+    entity: { ...payment(1), id: 'pay_2' },
+  } } });
+  const conflictingSignature = createHmac('sha256', hookSecret).update(conflictingPayload).digest('hex');
+  await assert.rejects(PaymentService.handleWebhook(conflictingPayload, conflictingSignature, restaurantId), /manual reconciliation/);
+  await assert.rejects(PaymentService.handleWebhook(conflictingPayload, conflictingSignature, restaurantId), /manual reconciliation/);
+  const observed = await db.paymentReviewEvent.findMany({ where: { orderId: second.orderId }, orderBy: { paymentId: 'asc' } });
+  assert.deepEqual(observed.map(event => event.paymentId), ['pay_1', 'pay_2']);
+  assert.ok(observed.every(event => event.eventType === 'CAPTURE_OBSERVED'));
 
   body.clientIdempotencyKey = randomUUID();
   await assert.rejects(create(), /awaiting reconciliation/);

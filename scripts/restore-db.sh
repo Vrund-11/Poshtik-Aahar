@@ -12,9 +12,28 @@ if [[ ! -f "${BACKUP_FILE}" ]]; then
   exit 1
 fi
 
-if [[ -f "${BACKUP_FILE}.sha256" ]]; then
-  echo "[restore] Verifying SHA-256 checksum..."
-  sha256sum -c "${BACKUP_FILE}.sha256"
+if [[ ! -f "${BACKUP_FILE}.sha256" ]]; then
+  echo "[restore] Backup checksum missing: ${BACKUP_FILE}.sha256" >&2
+  exit 1
+fi
+
+echo "[restore] Verifying SHA-256 checksum..."
+expected_hash="$(cut -d ' ' -f1 "${BACKUP_FILE}.sha256")"
+if [[ ! "${expected_hash}" =~ ^[[:xdigit:]]{64}$ ]] ||
+   [[ "$(wc -l < "${BACKUP_FILE}.sha256")" -ne 1 ]]; then
+  echo "[restore] Invalid backup checksum file" >&2
+  exit 1
+fi
+actual_hash="$(sha256sum "${BACKUP_FILE}" | cut -d ' ' -f1)"
+if [[ "${actual_hash}" != "${expected_hash,,}" ]]; then
+  echo "[restore] Backup checksum FAILED" >&2
+  exit 1
+fi
+
+existing_tables="$(psql "${DATABASE_URL}" -v ON_ERROR_STOP=1 -Atqc "SELECT count(*) FROM pg_tables WHERE schemaname = 'public'")"
+if [[ "${existing_tables}" != "0" ]]; then
+  echo "[restore] Target database is not empty; restore into a fresh database" >&2
+  exit 1
 fi
 
 echo "[restore] Restoring ${BACKUP_FILE} into target database..."

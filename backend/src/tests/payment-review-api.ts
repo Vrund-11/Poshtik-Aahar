@@ -6,6 +6,8 @@ import { once } from 'node:events';
 import { serve } from '@hono/node-server';
 import { db } from '@foodmart/database';
 import { signAccessToken } from '../lib/jwt';
+import { encryptSecret } from '../lib/crypto';
+import { merchantHash } from '../modules/payment/payment-attempts';
 import { paymentRouter } from '../modules/payment/payment.controller';
 
 test('payment review queue is limited to active owner/manager and their restaurant', async t => {
@@ -43,6 +45,23 @@ test('payment review queue is limited to active owner/manager and their restaura
     createAttempt(two.id, 'REVIEW'),
     createAttempt(one.id, 'CONFIRMED'),
   ]);
+  const keyId = 'rzp_test_reviewfixture';
+  await db.restaurant.update({ where: { id: one.id }, data: {
+    razorpayKeyId: keyId, razorpaySecretEnc: encryptSecret(randomUUID()),
+  } });
+  await db.paymentAttempt.update({ where: { orderId: visible.id }, data: {
+    providerOrderId: 'order_reviewfixture', reviewPaymentId: 'pay_reviewfixture',
+    merchantKeyHash: merchantHash(keyId),
+  } });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const request = new Request(input, init);
+    if (new URL(request.url).origin !== 'https://api.razorpay.com') return originalFetch(input, init);
+    const paymentId = new URL(request.url).pathname.split('/').at(-1);
+    if (paymentId === 'pay_down') throw new Error('gateway unavailable');
+    return Response.json({ id: paymentId, order_id: paymentId === 'pay_wrong' ? 'order_foreign' : 'order_reviewfixture',
+      amount: 5000, amount_refunded: 0, currency: 'INR', status: 'captured', captured: true });
+  };
 
   const server = serve({ fetch: paymentRouter.fetch, hostname: '127.0.0.1', port: 0 });
   await once(server, 'listening');
@@ -50,6 +69,8 @@ test('payment review queue is limited to active owner/manager and their restaura
   assert.ok(address && typeof address !== 'string');
   t.after(async () => {
     server.close();
+    globalThis.fetch = originalFetch;
+    await db.paymentReviewEvent.deleteMany({ where: { restaurantId: { in: [one.id, two.id] } } });
     await db.order.deleteMany({ where: { id: { in: [visible.id, foreign.id, settled.id] } } });
     await db.restaurant.deleteMany({ where: { id: { in: [one.id, two.id] } } });
     await db.$disconnect();
@@ -71,6 +92,44 @@ test('payment review queue is limited to active owner/manager and their restaura
   const otherOwner = await get(token(two.staff[0], two.id));
   assert.deepEqual(otherOwner.body.data.map((row: { orderId: string }) => row.orderId), [foreign.id]);
 
+  const check = async (bearer: string, receipt: string, paymentId?: string) => {
+    const response = await fetch(base + '/review/' + receipt + '/check', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + bearer, 'Content-Type': 'application/json' },
+      body: JSON.stringify(paymentId ? { paymentId } : {}),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  const visibleReceipt = (await db.paymentAttempt.findUniqueOrThrow({ where: { orderId: visible.id } })).receipt;
+  assert.equal((await check(token(one.staff[1], one.id), visibleReceipt)).status, 403);
+  assert.equal((await check(token(two.staff[0], two.id), visibleReceipt)).status, 404);
+  const checked = await check(token(one.staff[0], one.id), visibleReceipt);
+  assert.equal(checked.status, 200);
+  assert.equal(checked.body.data.amountPaise, 5000);
+  assert.equal(checked.body.data.captured, true);
+  assert.equal((await check(token(one.staff[0], one.id), visibleReceipt)).status, 200);
+  assert.equal((await check(token(one.staff[0], one.id), visibleReceipt, 'pay_wrong')).status, 409);
+  assert.equal((await check(token(one.staff[0], one.id), visibleReceipt, 'pay_down')).status, 503);
+  const events = await db.paymentReviewEvent.findMany({ where: { receipt: visibleReceipt } });
+  assert.deepEqual(events.map(event => event.eventType).sort(),
+    ['PROVIDER_CHECK', 'PROVIDER_CHECK', 'PROVIDER_CHECK_FAILED', 'PROVIDER_MISMATCH'].sort());
+  assert.equal((await db.paymentAttempt.findUniqueOrThrow({ where: { receipt: visibleReceipt } })).state, 'REVIEW');
+  const mismatch = events.find(event => event.eventType === 'PROVIDER_MISMATCH');
+  assert.equal((mismatch?.evidence as { captured?: boolean })?.captured, true);
+  await db.paymentReviewEvent.create({ data: {
+    receipt: visibleReceipt, orderId: visible.id, restaurantId: one.id,
+    eventType: 'CAPTURE_OBSERVED', paymentId: 'pay_old',
+    dedupeKey: visibleReceipt + ':capture:pay_old', createdAt: new Date(Date.now() - 60000),
+  } });
+  await db.paymentReviewEvent.createMany({ data: Array.from({ length: 25 }, () => ({
+    receipt: visibleReceipt, orderId: visible.id, restaurantId: one.id,
+    eventType: 'PROVIDER_CHECK', paymentId: 'pay_reviewfixture',
+  })) });
+  const longHistory = await get(token(one.staff[0], one.id));
+  assert.equal(longHistory.body.data[0].events.length, 20);
+  assert.ok(longHistory.body.data[0].capturePaymentIds.includes('pay_old'));
+  assert.ok(!longHistory.body.data[0].events.some((event: { paymentId: string }) => event.paymentId === 'pay_old'));
+
   await db.staff.update({ where: { id: one.staff[0].id }, data: { isActive: false } });
   assert.equal((await get(token(one.staff[0], one.id))).status, 403);
+  assert.equal((await check(token(one.staff[0], one.id), visibleReceipt)).status, 403);
 });

@@ -6,6 +6,7 @@ import { db } from '@foodmart/database';
 import { rateLimit, getClientIp } from '../../middleware/rateLimit';
 import { TokenPayload } from '../../lib/jwt';
 import { PaymentService } from './payment.service';
+import { checkPaymentReview } from './payment-review.service';
 
 const paymentRouter = new Hono();
 
@@ -82,10 +83,22 @@ paymentRouter.get('/review', authMiddleware(), async (c) => {
         id: true, type: true, status: true, paymentStatus: true,
         totalAmount: true, createdAt: true, tokenNumber: true,
       } },
+      reviewEvents: { orderBy: { createdAt: 'desc' }, take: 20 },
     },
     orderBy: { updatedAt: 'desc' },
     take: 100,
   });
+  const captures = attempts.length ? await db.paymentReviewEvent.findMany({
+    where: { receipt: { in: attempts.map(attempt => attempt.receipt) }, eventType: 'CAPTURE_OBSERVED' },
+    select: { receipt: true, paymentId: true },
+  }) : [];
+  const capturePaymentIds = new Map<string, string[]>();
+  for (const capture of captures) {
+    if (!capture.paymentId) continue;
+    const ids = capturePaymentIds.get(capture.receipt) || [];
+    ids.push(capture.paymentId);
+    capturePaymentIds.set(capture.receipt, ids);
+  }
   return c.json({
     success: true,
     data: attempts.map(attempt => ({
@@ -93,8 +106,14 @@ paymentRouter.get('/review', authMiddleware(), async (c) => {
       orderId: attempt.orderId,
       providerOrderId: attempt.providerOrderId,
       reviewPaymentId: attempt.reviewPaymentId,
+      capturePaymentIds: capturePaymentIds.get(attempt.receipt) || [],
       reason: attempt.reason,
       updatedAt: attempt.updatedAt,
+      events: attempt.reviewEvents.map(event => ({
+        id: event.id, eventType: event.eventType, paymentId: event.paymentId,
+        reason: event.reason, amountPaise: event.amountPaise,
+        evidence: event.evidence, createdAt: event.createdAt,
+      })),
       order: {
         ...attempt.order,
         totalAmount: Number(attempt.order.totalAmount),
@@ -102,6 +121,34 @@ paymentRouter.get('/review', authMiddleware(), async (c) => {
     })),
   });
 });
+
+// Owner-only provider recheck. A read from Razorpay is logged, but never settles or refunds an order.
+paymentRouter.post('/review/:receipt/check', authMiddleware(),
+  rateLimit({ keyPrefix: 'payment_review_check', windowSec: 60, max: 10,
+    keyFn: c => (c.get('user') as TokenPayload).userId }),
+  zValidator('json', z.object({ paymentId: z.string().regex(/^pay_[A-Za-z0-9]+$/).optional() })),
+  async c => {
+    const user = c.get('user') as TokenPayload;
+    const staff = await db.staff.findUnique({
+      where: { id: user.userId }, select: { restaurantId: true, role: true, isActive: true },
+    });
+    if (!staff?.isActive || staff.role !== 'OWNER') {
+      return c.json({ success: false, message: 'Forbidden' }, 403);
+    }
+    try {
+      const data = await checkPaymentReview({
+        receipt: c.req.param('receipt'), restaurantId: staff.restaurantId,
+        actorId: user.userId, paymentId: c.req.valid('json').paymentId,
+      });
+      return c.json({ success: true, data });
+    } catch (err: any) {
+      const message = err?.message || 'Provider check failed';
+      const status = message === 'Payment review not found' ? 404 :
+        message.startsWith('Provider check failed') ? 503 : 409;
+      return c.json({ success: false, message }, status);
+    }
+  }
+);
 
 // Primary per-restaurant Razorpay webhook route
 paymentRouter.post('/razorpay/webhook/:restaurantId', async (c) => {

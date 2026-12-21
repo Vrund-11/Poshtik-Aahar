@@ -28,6 +28,7 @@ test('pending drafts block close, captured rounds credit once and late captures 
   const owner = restaurant.staff[0].id;
   t.after(async () => {
     try {
+      await db.paymentReviewEvent.deleteMany({ where: { restaurantId } });
       await db.payment.deleteMany({ where: { order: { restaurantId } } });
       await db.orderItem.deleteMany({ where: { order: { restaurantId } } });
       await db.order.deleteMany({ where: { restaurantId } });

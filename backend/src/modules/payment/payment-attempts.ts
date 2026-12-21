@@ -50,6 +50,24 @@ async function request(merchant: Merchant, path: string, payload?: object) {
   return res.json();
 }
 
+export async function inspectProviderPayment(keys: Merchant, paymentId: string) {
+  if (!/^pay_[A-Za-z0-9]+$/.test(paymentId)) throw new Error('Invalid provider payment ID');
+  const payment = await request(keys, 'payments/' + encodeURIComponent(paymentId));
+  if (payment?.id !== paymentId || typeof payment.order_id !== 'string' ||
+      !/^order_[A-Za-z0-9]+$/.test(payment.order_id) ||
+      !Number.isSafeInteger(payment.amount) || payment.amount < 0 ||
+      !Number.isSafeInteger(payment.amount_refunded) || payment.amount_refunded < 0 ||
+      payment.amount_refunded > payment.amount || payment.currency !== 'INR' ||
+      typeof payment.status !== 'string' || typeof payment.captured !== 'boolean') {
+    throw new Error('Invalid provider payment response');
+  }
+  return {
+    paymentId, providerOrderId: payment.order_id as string,
+    amountPaise: payment.amount as number, refundedPaise: payment.amount_refunded as number,
+    status: payment.status as string, captured: payment.captured as boolean,
+  };
+}
+
 // Razorpay fetch-all uses substring matching for receipt. Require a single exact result.
 // https://razorpay.com/docs/api/orders/fetch-all/
 export function matchProviderOrder(items: ProviderOrder[], receipt: string, amount: number) {

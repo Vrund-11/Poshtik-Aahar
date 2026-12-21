@@ -1097,7 +1097,33 @@ model PaymentAttempt {
   nextLookupAt     DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt        DateTime  @default(now()) @db.Timestamptz(3)
   order            Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  reviewEvents     PaymentReviewEvent[]
 
   @@index([state, nextLookupAt])
   @@map("payment_attempts")
+}
+
+// Review evidence is appended by application code; retention/deletion remains an explicit operation.
+// Keep order and restaurant IDs as snapshots so historical records remain attributable.
+model PaymentReviewEvent {
+  id              String         @id @default(cuid())
+  receipt         String
+  orderId         String
+  restaurantId    String
+  eventType       String
+  paymentId       String?
+  dedupeKey       String?        @unique // Set for idempotent capture observations
+  providerOrderId String?
+  amountPaise     Int?
+  actorId         String?
+  reason          String?
+  evidence        Json?
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+  attempt         PaymentAttempt @relation(fields: [receipt], references: [receipt], onDelete: Restrict)
+
+  // Only capture observations set dedupeKey; all other checks remain append-only.
+  @@index([receipt, createdAt])
+  @@index([restaurantId, createdAt])
+  @@index([orderId, createdAt])
+  @@map("payment_review_events")
 }

@@ -15,7 +15,7 @@ umask 077
 
 echo "[backup] Starting pg_dump -> ${OUT_FILE}"
 pg_dump "${DATABASE_URL}" --no-owner --no-acl --format=plain | gzip -9 > "${OUT_FILE}"
-sha256sum "${OUT_FILE}" > "${OUT_FILE}.sha256"
+( cd "${BACKUP_DIR}" && sha256sum "$(basename "${OUT_FILE}")" > "$(basename "${OUT_FILE}").sha256" )
 
 # Optional off-host upload to Cloudflare R2 (via rclone or awscli)
 if [[ -n "${R2_RCLONE_REMOTE:-}" ]]; then
