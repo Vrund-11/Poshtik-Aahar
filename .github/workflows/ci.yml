@@ -128,13 +128,12 @@ jobs:
             grep -Eq '^# pass [1-9][0-9]*' <<< "$test_output"
             dropdb "$db_name"
           done
-      - name: Use PostgreSQL 16 client for backup and restore
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y postgresql-client-16
-          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
       - name: Drill portable database backup and restore
-        run: bash scripts/test-backup-restore.sh
+        run: |
+          docker run --rm --network host \
+            -v "$PWD:/repo" -w /repo \
+            -e PGHOST -e PGPORT -e PGUSER -e PGPASSWORD \
+            postgres:16 bash scripts/test-backup-restore.sh
 
   browser-ux:
     runs-on: ubuntu-latest
