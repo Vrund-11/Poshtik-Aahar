@@ -1,0 +1,74 @@
+name: Rust readiness experiment
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "experiments/rust-readiness/**"
+      - ".github/workflows/rust-readiness.yml"
+      - "backend/src/modules/owner/onboarding.read-model.ts"
+      - "packages/shared/src/utils/onboarding.ts"
+      - "prisma/**"
+      - "package-lock.json"
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: foodmart_rust_bench_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/foodmart_rust_bench_ci
+      ALLOW_RUST_BENCH: "true"
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install project dependencies
+        run: npm ci
+      - name: Generate client and build packages
+        run: |
+          ./node_modules/.bin/prisma generate --schema=prisma/schema.prisma
+          npm run build --workspace=packages/database
+          npm run build --workspace=packages/shared
+      - name: Migrate and seed synthetic local database
+        run: |
+          ./node_modules/.bin/prisma migrate deploy --schema=prisma/schema.prisma
+          node --import tsx experiments/rust-readiness/seed.ts
+      - name: Build and test Rust prototype
+        run: |
+          rustc --version
+          cargo test --manifest-path experiments/rust-readiness/Cargo.toml
+          cargo build --locked --release --manifest-path experiments/rust-readiness/Cargo.toml
+      - name: Check parity and measure exploratory workload
+        shell: bash
+        run: |
+          PORT=3100 node --import tsx experiments/rust-readiness/node-server.ts &
+          export NODE_PID=$!
+          PORT=3101 experiments/rust-readiness/target/release/foodmart-readiness-prototype &
+          export RUST_PID=$!
+          export CLOCK_TICKS=$(getconf CLK_TCK)
+          trap 'kill "$NODE_PID" "$RUST_PID" 2>/dev/null || true' EXIT
+          timeout 180s node experiments/rust-readiness/compare.mjs | tee readiness-benchmark.json
+      - name: Retain synthetic benchmark report
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-readiness-benchmark
+          path: |
+            readiness-benchmark.json
+            experiments/rust-readiness/Cargo.lock
