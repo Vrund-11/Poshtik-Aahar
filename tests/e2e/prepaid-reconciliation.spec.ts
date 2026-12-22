@@ -21,7 +21,7 @@ test('owner confirms original prepaid charge evidence before restoration', async
   expect(submitted).toBeNull();
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Review and record charges' }).click();
-  await expect(page.getByRole('status')).toContainText('Original charges recorded');
+  await expect(page.getByRole('status').filter({ hasText: 'Original charges recorded' })).toBeVisible();
   expect(submitted).toEqual({ orderId: 'order-1', servicePaise: 1005, roundOffPaise: -45,
     evidenceReference: 'Original receipt 12345' });
 });
