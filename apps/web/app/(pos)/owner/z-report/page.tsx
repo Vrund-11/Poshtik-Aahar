@@ -151,6 +151,9 @@ export default function ZReportPage() {
             </div>
           </div>
 
+          {Number(report.exceptionRefundAmount || 0) > 0 && (
+            <p className="text-xs text-error">Refunds without a recognized sale: ₹{Number(report.exceptionRefundAmount).toFixed(2)}. This includes ₹{Number(report.lateCaptureRefundAmount || 0).toFixed(2)} in late-capture refunds.</p>
+          )}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-md">
             <div className="bg-surface p-md rounded-xl border border-outline-variant/20">
               <p className="text-[10px] uppercase font-bold text-on-surface-variant">Cash Collected</p>

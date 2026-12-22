@@ -55,11 +55,13 @@ test('UPI link closes after guest notifies payment', async ({ page }) => {
 
 test('takeaway tracking shows amount due and cancellation accurately', async ({ page }) => {
   let status = 'READY';
+  let gatewayOrderId: string | null = null;
+  let paymentStatus = 'PENDING';
   await page.route('**/api/v1/takeaway/order-ux', route =>
     route.fulfill({ status: 200, contentType: 'application/json',
       body: JSON.stringify({ success: true, data: {
         id: 'order-ux', status, tokenNumber: 'TK-1234',
-        totalAmount: 125, paymentStatus: 'PENDING', gatewayOrderId: null,
+        totalAmount: 125, paymentStatus, gatewayOrderId,
         items: [{ id: 'item-ux', name: 'Thali', quantity: 1, unitPrice: 125, totalPrice: 125 }],
         createdAt: new Date().toISOString(),
       } }) }));
@@ -70,4 +72,15 @@ test('takeaway tracking shows amount due and cancellation accurately', async ({ 
   await page.reload();
   await expect(page.getByText('Order cancelled. Contact the restaurant for help.')).toBeVisible();
   await expect(page.getByText('Picked up · Enjoy your meal!')).toHaveCount(0);
+  await expect(page.getByText('Cancelled order total')).toBeVisible();
+  await expect(page.getByText('Amount due at pickup')).toHaveCount(0);
+  status = 'RECEIVED';
+  gatewayOrderId = 'order_gateway';
+  await page.reload();
+  await expect(page.getByText('Online payment confirmation pending')).toBeVisible();
+  await expect(page.getByText('Amount due at pickup')).toHaveCount(0);
+  paymentStatus = 'CONFIRMED';
+  status = 'CANCELLED';
+  await page.reload();
+  await expect(page.getByText('Payment recorded online')).toBeVisible();
 });

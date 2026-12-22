@@ -204,11 +204,12 @@ router.get('/restaurants/:id', async (c) => {
   // Calculate statistics
   const totalOrders = await db.order.count({ where: { restaurantId: id } });
   
-  const orders = await db.order.findMany({
+  // This is the value of all orders, including unpaid and cancelled orders.
+  const orderValue = await db.order.aggregate({
     where: { restaurantId: id },
-    select: { totalAmount: true },
+    _sum: { totalAmount: true },
   });
-  const totalRevenue = orders.reduce((sum, o) => sum + Number(o.totalAmount), 0);
+  const totalRevenue = Number(orderValue._sum.totalAmount || 0);
 
   const [ratingComplaints, dishRatingsAgg, prepOrders] = await Promise.all([
     db.complaint.findMany({

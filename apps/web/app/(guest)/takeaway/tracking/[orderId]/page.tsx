@@ -154,7 +154,12 @@ export default function TakeawayTrackingPage() {
             ))}
           </div>
           <div className="pt-2 border-t border-[#E7DDD0] flex justify-between font-bold text-sm tabular-nums">
-            <span>{order.gatewayOrderId && order.paymentStatus === 'CONFIRMED' ? 'Paid online' : order.status === 'DELIVERED' ? 'Paid at counter' : 'Amount due at pickup'}</span>
+            <span>{order.paymentStatus === 'CONFIRMED'
+              ? (order.gatewayOrderId ? 'Payment recorded online' : 'Payment recorded at counter')
+              : order.status === 'CANCELLED' ? 'Cancelled order total'
+              : order.gatewayOrderId ? 'Online payment confirmation pending'
+              : order.status === 'DELIVERED' ? 'Payment status unavailable'
+              : 'Amount due at pickup'}</span>
             <span className="text-[#B02F00]">₹{order.totalAmount}</span>
           </div>
         </div>

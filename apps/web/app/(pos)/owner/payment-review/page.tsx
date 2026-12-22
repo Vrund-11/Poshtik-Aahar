@@ -130,6 +130,17 @@ export default function PaymentReviewPage() {
         </button>
       </header>
 
+      <section aria-labelledby="review-steps" className="rounded-xl border border-outline bg-surface p-4 text-sm">
+        <h2 id="review-steps" className="font-semibold text-primary">How to review a payment</h2>
+        <ol className="mt-2 list-decimal space-y-1 pl-5 text-on-surface-variant">
+          <li>Compare the Foodmart order and every listed payment ID with the restaurant’s Razorpay dashboard.</li>
+          <li>Use Check provider for each listed payment. Compare the captured and refunded amounts before deciding what to do.</li>
+          <li>If a capture needs a refund, follow the restaurant’s refund procedure and confirm the provider has processed it.</li>
+          <li>Keep the review open and record the outcome with the restaurant. A payment check alone does not close this review.</li>
+        </ol>
+        <p className="mt-2 text-xs text-on-surface-variant">Payment IDs shown here are observations Foodmart received. Check the provider order for any additional payments.</p>
+      </section>
+
       {error && (
         <div role="alert" className="rounded-lg border border-error bg-error-container p-4 text-sm text-on-error-container">
           {error} <button type="button" onClick={() => void refresh()} className="ml-2 underline">Retry</button>

@@ -244,7 +244,7 @@ export default function AdminRestaurantMasterConsole() {
         <div className="space-y-5">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <StatCard label="Total Orders" value={data.stats?.totalOrders ?? 0} icon="receipt_long" />
-            <StatCard label="Total GMV" value={formatInr(data.stats?.totalRevenue ?? 0)} icon="payments" valueClassName="text-[#15803D]" />
+            <StatCard label="All Order Value" value={formatInr(data.stats?.totalRevenue ?? 0)} icon="payments" valueClassName="text-[#15803D]" hint="Includes unpaid and cancelled orders" />
             <StatCard
               label="Avg Guest Rating"
               value={data.stats?.avgRating != null ? `${data.stats.avgRating} ★` : 'Unrated'}

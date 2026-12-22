@@ -120,6 +120,7 @@ export default function OwnerDashboard() {
     { title: 'Counter POS', desc: 'Walk-in & takeaway KOT', href: '/pos', icon: 'point_of_sale' },
     { title: 'Menu & Pricing', desc: 'Items, modifiers & sync', href: '/owner/menu', icon: 'restaurant_menu' },
     { title: 'Daily Z-Report', desc: 'Cash, UPI & GST audit', href: '/owner/z-report', icon: 'receipt_long' },
+    { title: 'Refunds', desc: 'Review test refunds', href: '/owner/refunds', icon: 'currency_rupee' },
   ];
 
   return (
