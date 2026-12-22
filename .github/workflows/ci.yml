@@ -113,6 +113,7 @@ jobs:
             "foodmart_analytics_regression_ci:backend/src/tests/owner-analytics-revenue-api.ts:test"
             "foodmart_payment_attempts_20261216:backend/src/tests/payment-attempts-api.ts:development"
             "foodmart_payment_attempts_2026121602:backend/src/tests/prepaid-table-api.ts:development:true"
+            "foodmart_shift_rehearsal_ci:backend/src/tests/simulated-shift-api.ts:development:true"
             "foodmart_tenancy_ci:backend/src/tests/inventory-tenancy-api.ts:test"
             "foodmart_table_reset_ci:backend/src/tests/table-reset-race-api.ts:test"
             "foodmart_counter_reset_ci:backend/src/tests/counter-reset-race-api.ts:test"

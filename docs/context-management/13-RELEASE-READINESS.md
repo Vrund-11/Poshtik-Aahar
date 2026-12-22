@@ -28,6 +28,8 @@ Updated 2026-12-21 for draft PR #2 on `codex/v2-release-hardening`. The previous
 6. **Performance and security:** capture repeatable order/payment/reporting p95 latency, throughput, memory and error rates under representative load. Address dependency findings and any failures found in pilot. There is no valid V1 versus V2 latency comparison yet.
 7. **Historical prepaid orders:** an owner-only, audited workflow can restore missing snapshots using exact amounts from original records, validated against the captured total. Identify any affected orders and verify their original evidence before restoring; current settings cannot establish historic charges.
 
+8. **Historical guest takeaway records:** older unpaid orders may carry the former default CONFIRMED status and lack inventory operations. New guest orders use PENDING and enqueue inventory atomically. Review affected legacy records and reconcile from evidence before rejection; do not mass-update statuses or stock.
+
 ## Release rule
 
 Do not label Foodmart production ready or accept real payments while any payment, recovery, CI, security or pilot gate above is open. No single test suite can guarantee zero future bugs. The intended release criterion is passing checks with a rollback and recovery procedure that has been rehearsed.

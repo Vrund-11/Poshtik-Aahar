@@ -14,6 +14,7 @@ import { resolveServerItemPricing } from '../../lib/pricing';
 import { computeGstTotals } from '../../lib/invoice';
 import { evaluateCheckoutRewards, completeOrderLoyaltyRewards } from '../../lib/loyaltyEngine';
 import { OrderRepository } from '../order/order.repository';
+import { enqueueInventoryOperation, inventoryPayloadForItems } from '../inventory/inventory-operations';
 import { makeOrderAccessKey, verifyOrderAccessKey } from '../../lib/orderAccess';
 
 const router = new Hono();
@@ -201,13 +202,15 @@ router.post('/', optionalAuthMiddleware(), zValidator('json', placeTakeawayOrder
   );
 
   // Create takeaway order
-  const order = await db.order.create({
+  const order = await db.$transaction(async tx => {
+    const created = await tx.order.create({
     data: {
       customerId,
       restaurantId,
       type: 'TAKEAWAY',
       source: 'TAKEAWAY_ONLINE',
       status: 'RECEIVED',
+      paymentStatus: 'PENDING',
       orderedByName: displayCustomerName,
       subtotal,
       discountAmount,
@@ -231,6 +234,10 @@ router.post('/', optionalAuthMiddleware(), zValidator('json', placeTakeawayOrder
         select: { id: true, name: true, phone: true },
       },
     },
+    });
+    const payload = await inventoryPayloadForItems(tx, restaurantId, orderItemsData);
+    await enqueueInventoryOperation(tx, { orderId: created.id, restaurantId, operation: 'DEDUCT', payload });
+    return created;
   });
 
   const orderAccessKey = makeOrderAccessKey(order.id);
@@ -334,12 +341,18 @@ router.patch('/:id/reject', authMiddleware(), async (c) => {
     return c.json({ success: false, message: `Cannot reject order with status: ${order.status}` });
   }
 
-  const changed = await db.order.updateMany({
-    where: { id, type: 'TAKEAWAY', status: 'RECEIVED', gatewayOrderId: null },
-    data: { status: 'CANCELLED' },
+  const updated = await db.$transaction(async tx => {
+    const changed = await tx.order.updateMany({
+      where: { id, type: 'TAKEAWAY', status: 'RECEIVED', gatewayOrderId: null,
+        paymentStatus: { not: 'CONFIRMED' },
+        OR: [{ payment: { is: null } }, { payment: { is: { status: { not: 'CONFIRMED' } } } }] },
+      data: { status: 'CANCELLED' },
+    });
+    if (changed.count !== 1) return null;
+    await enqueueInventoryOperation(tx, { orderId: id, restaurantId: order.restaurantId, operation: 'REVERSE' });
+    return tx.order.findUniqueOrThrow({ where: { id } });
   });
-  if (changed.count !== 1) return c.json({ success: false, message: 'Online payment requires reconciliation before rejection' }, 409);
-  const updated = await db.order.findUniqueOrThrow({ where: { id } });
+  if (!updated) return c.json({ success: false, message: 'Order changed or payment requires reconciliation before rejection' }, 409);
 
   publish(`restaurant:${order.restaurantId}`, 'ORDER_STATUS_UPDATED', { orderId: id, status: 'CANCELLED' });
   publish(`takeaway:${order.id}`, 'ORDER_CANCELLED', {

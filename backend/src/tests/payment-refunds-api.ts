@@ -80,6 +80,8 @@ test('refunds are tenant-scoped, capped, idempotent and reconciled against provi
   const uncertain = await makeOrder('timeout');
   const concurrent = await makeOrder('concurrent');
   const late = await makeOrder('late', true);
+  const inflight = await makeOrder('inflight');
+  const failure = await makeOrder('failure');
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
@@ -111,6 +113,9 @@ test('refunds are tenant-scoped, capped, idempotent and reconciled against provi
         amount: parsedBody.amount, currency: 'INR', receipt: parsedBody.receipt,
         status: createMatch[1] === normal.paymentId ? 'pending' : 'processed' };
       refunds.set(row.id, row);
+      // Simulate provider acceptance while its original request is still in flight.
+      if (createMatch[1] === inflight.paymentId) return new Response('in flight', { status: 409 });
+      if (createMatch[1] === failure.paymentId) row.status = 'pending';
       return Response.json(row);
     }
     const getMatch = path.match(/^\/v1\/refunds\/(rfnd_[A-Za-z0-9]+)$/);
@@ -239,6 +244,27 @@ test('refunds are tenant-scoped, capped, idempotent and reconciled against provi
   assert.deepEqual(concurrentResponses.map(response => response.status).sort(), [200, 409]);
   assert.equal(posts.filter(post => post.paymentId === concurrent.paymentId).length, 1);
 
+  const inflightResponse = await request(secondToken, body(inflight.order.id, inflight.paymentId, 1000));
+  const inflightRefund = (await inflightResponse.json()).data;
+  assert.equal(inflightRefund.state, 'UNKNOWN');
+  assert.equal((await (await retry(secondToken, inflightRefund.id)).json()).data.state, 'PROCESSED');
+  assert.equal(posts.filter(post => post.paymentId === inflight.paymentId).length, 1);
+
+  const failureResponse = await request(secondToken, body(failure.order.id, failure.paymentId, 1000));
+  const failedRefund = (await failureResponse.json()).data;
+  assert.equal(failedRefund.state, 'PENDING');
+  const failedEntity = refunds.get(failedRefund.providerRefundId)!;
+  failedEntity.status = 'failed';
+  const failedPayload = JSON.stringify({ event: 'refund.failed', created_at: hookTime,
+    payload: { refund: { entity: failedEntity } } });
+  const failedSignature = createHmac('sha256', hookSecret).update(failedPayload).digest('hex');
+  const failedWebhook = () => fetch(hookUrl, { method: 'POST',
+    headers: { 'x-razorpay-signature': failedSignature }, body: failedPayload });
+  assert.equal((await failedWebhook()).status, 200);
+  assert.equal((await failedWebhook()).status, 200);
+  assert.equal((await db.paymentRefund.findUniqueOrThrow({ where: { id: failedRefund.id } })).state, 'FAILED');
+  assert.equal((await (await preview(secondToken, failure.order.id, failure.paymentId)).json()).data.availablePaise, 5000);
+
   const lateResponse = await request(secondToken, body(late.order.id, late.paymentId, 5000));
   assert.equal(lateResponse.status, 200);
   assert.equal((await lateResponse.json()).data.state, 'PROCESSED');
@@ -254,7 +280,7 @@ test('refunds are tenant-scoped, capped, idempotent and reconciled against provi
   const listed = await fetch(base + '/refunds', { headers: { Authorization: 'Bearer ' + ownerToken } });
   assert.equal(listed.status, 200);
   const rows = (await listed.json()).data;
-  assert.equal(rows.length, 5);
+  assert.equal(rows.length, 7);
   assert.ok(rows.every((row: { requestBody?: unknown; idempotencyKey?: unknown }) =>
     row.requestBody === undefined && row.idempotencyKey === undefined));
   const foreignList = await fetch(base + '/refunds', { headers: { Authorization: 'Bearer ' + token(foreignOwner, foreign.id) } });
