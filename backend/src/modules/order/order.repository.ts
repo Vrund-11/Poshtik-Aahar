@@ -175,6 +175,11 @@ export class OrderRepository {
         `;
         if (sessions.length !== 1) throw new Error('Table session is no longer active');
       }
+      // Session lock serializes all table entry paths, including prepaid drafts.
+      // Retain cancelled rounds so a later order never reuses an existing number.
+      const roundNumber = orderData.sessionId
+        ? ((await tx.order.aggregate({ where: { sessionId: orderData.sessionId }, _max: { roundNumber: true } }))._max.roundNumber || 0) + 1
+        : orderData.roundNumber;
       const rest = await tx.restaurant.update({
         where: { id: orderData.restaurantId },
         data: {
@@ -195,6 +200,7 @@ export class OrderRepository {
       const newOrder = await tx.order.create({
         data: {
           ...orderData,
+          roundNumber,
           kotNumber: rest.kotSeq,
           ...takeawayBillFields,
           items: {

@@ -120,8 +120,6 @@ export class OrderService {
       taxConfig
     );
 
-    const existingRounds = await OrderRepository.countSessionOrders(sessionId);
-    const roundNumber = existingRounds + 1;
 
     const order = await OrderRepository.createOrderTransaction(
       {
@@ -131,7 +129,7 @@ export class OrderService {
         type: 'DINE_IN',
         source: 'QR_GUEST',
         status: 'RECEIVED',
-        roundNumber,
+        roundNumber: 1, // Allocated inside the session-locked transaction.
         clientIdempotencyKey,
         subtotal,
         orderedByName: (data as any).orderedByName || guestName || session.guestName || 'Guest',
@@ -150,7 +148,7 @@ export class OrderService {
     publish(`table:${sessionId}`, 'ORDER_RECEIVED', sanitizedOrder);
     publish(`restaurant:${restaurantId}`, 'NEW_ORDER', {
       orderId: order.id,
-      roundNumber,
+      roundNumber: order.roundNumber,
       source: 'QR_GUEST',
       guestName: guestName || session.guestName || 'Guest',
       tableNumber: session.table.number,
@@ -161,7 +159,7 @@ export class OrderService {
 
     sendPushToRestaurantStaff(restaurantId, {
       title: `New Order · Table ${session.table.number}`,
-      body: `Round ${roundNumber} · ₹${sanitizedOrder.totalAmount}`,
+      body: `Round ${order.roundNumber} · ₹${sanitizedOrder.totalAmount}`,
       url: '/kitchen',
     }).catch(() => {});
 
@@ -259,9 +257,6 @@ export class OrderService {
 
       const activeSession = await OrderRepository.findActiveSessionByTable(table.id);
       if (activeSession) {
-        const existingRounds = await OrderRepository.countSessionOrders(activeSession.id);
-        const roundNumber = existingRounds + 1;
-
         if (customerId && !activeSession.customerId) {
           await OrderRepository.attachCustomerToSession(
             activeSession.id,
@@ -279,7 +274,7 @@ export class OrderService {
             type: 'DINE_IN',
             source: 'COUNTER_POS',
             status: 'RECEIVED',
-            roundNumber,
+            roundNumber: 1, // Allocated inside the session-locked transaction.
             clientIdempotencyKey: data.clientIdempotencyKey,
             subtotal,
             taxAmount,
@@ -296,7 +291,7 @@ export class OrderService {
         publish(`table:${activeSession.id}`, 'ORDER_RECEIVED', sanitizedOrder);
         publish(`restaurant:${data.restaurantId}`, 'NEW_ORDER', {
           orderId: order.id,
-          roundNumber,
+          roundNumber: order.roundNumber,
           source: 'COUNTER_POS',
           tableNumber: table.number,
           floorName: table.floor.name,

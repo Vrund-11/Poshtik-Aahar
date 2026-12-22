@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { db } from '@foodmart/database';
 import { PaymentService } from '../modules/payment/payment.service';
 import { TableService } from '../modules/table/table.service';
+import { OrderRepository } from '../modules/order/order.repository';
 import { reconcileHistoricalPrepaid } from '../modules/table/prepaid-reconciliation.service';
 
 const enabled = process.env.ALLOW_SEEDED_DB_TESTS === 'true' && process.env.NODE_ENV === 'development' &&
@@ -30,6 +31,7 @@ test('pending drafts block close, captured rounds credit once and late captures 
   t.after(async () => {
     try {
       await db.prepaidReconciliation.deleteMany({ where: { restaurantId } });
+      await db.inventoryOperation.deleteMany({ where: { restaurantId } });
       await db.paymentReviewEvent.deleteMany({ where: { restaurantId } });
       await db.payment.deleteMany({ where: { order: { restaurantId } } });
       await db.orderItem.deleteMany({ where: { order: { restaurantId } } });
@@ -58,6 +60,23 @@ test('pending drafts block close, captured rounds credit once and late captures 
       preview: async () => (await TableService.getSessionDetails(session.id, auth)).previewTotals,
     };
   }
+
+  const numberingSession = await db.tableSession.create({ data: { tableId, verifyCode: '00', status: 'ACTIVE' } });
+  const placeTableRound = (source: 'QR_GUEST' | 'COUNTER_POS') => OrderRepository.createOrderTransaction({
+    sessionId: numberingSession.id, restaurantId, type: 'DINE_IN', source, status: 'RECEIVED',
+    roundNumber: 1, subtotal: 100, taxAmount: 0, cgstAmount: 0, sgstAmount: 0, totalAmount: 100,
+  }, [{ menuItemId, name: 'Idli', quantity: 1, unitPrice: 100, totalPrice: 100, selectedModifiers: '[]' }], tableId);
+  await Promise.all([
+    placeTableRound('QR_GUEST'), placeTableRound('COUNTER_POS'),
+    PaymentService.createRazorpayOrder({ guestToken: numberingSession.guestToken }, {
+      sessionId: numberingSession.id, items: [{ menuItemId, quantity: 1 }], clientIdempotencyKey: randomUUID(),
+    }),
+  ]);
+  const numbered = await db.order.findMany({where:{sessionId:numberingSession.id}, orderBy:{roundNumber:'asc'}});
+  assert.deepEqual(numbered.map(order => order.roundNumber), [1, 2, 3]);
+  await db.order.update({where:{id:numbered[1].id},data:{status:'CANCELLED'}});
+  assert.equal((await placeTableRound('QR_GUEST')).roundNumber, 4);
+  await db.tableSession.update({where:{id:numberingSession.id},data:{status:'CLOSED'}});
 
   const first = await fixture();
   assert.equal((await first.preview()).paymentPending, true);

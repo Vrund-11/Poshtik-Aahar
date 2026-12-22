@@ -2,6 +2,8 @@
 
 ## Current improvement audit
 
+- 2026-12-22: order profiling found duplicate round numbers under concurrent same-session orders. QR/counter/prepaid allocate max existing round plus one under the existing session/table lock, including cancelled rounds; events use the stored value. Mixed-path isolated DB and HTTP/KDS 150-order tests pass, no speedup claim. Added mocked offline POS recovery test (retry preserves payload/key after failure and reload) and removed unsupported printed-ticket claim. Seven mocked browser tests, 37 units and backend/web builds pass. Legacy takeaway evidence runbook in `17-LEGACY-TAKEAWAY-RECONCILIATION.md`; no historic data changed.
+
 - Guest takeaway correctness: new unpaid guest orders now explicitly start PENDING and atomically enqueue a recipe snapshot DEDUCT; rejection atomically enqueues REVERSE and refuses confirmed payments. Simulated shift and existing takeaway tests pass, including concurrent rejection and stock restoration. Historical guest orders with the old CONFIRMED default and no actual payment are blocked from rejection pending reconciliation; do not mass-update without evidence.
 
 - 2026-12-22 optimization continuation: added isolated QR HTTP-to-authenticated-KDS SSE baseline (150 orders, 0 errors; one synthetic run, 50 per concurrency; see `16-HTTP-ORDER-KDS-BASELINE.md`), initial order/payment flow map, mock refund 409/failed-webhook cases, and CI prepaid shift slice including stale inventory recovery. Local isolated regressions passed; no full shift, production capacity, real provider or device claim. See `16-SIMULATED-SHIFT-REHEARSAL.md` and backlog.

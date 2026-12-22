@@ -311,7 +311,7 @@ function CounterPosContent() {
         setOrderNotes('');
         const count = await getPendingOfflineCount();
         setOfflineQueued(count);
-        setStatusMsg(`Saved offline (${count} queued). KOT printed.`);
+        setStatusMsg(`Saved offline (${count} queued).`);
       } else {
         setStatusMsg(err.message || 'Failed to place counter order');
       }

@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: './tests/e2e',
-  testMatch: ['ux-payment-flow.spec.ts', 'refund-retry.spec.ts', 'prepaid-reconciliation.spec.ts'],
+  testMatch: ['ux-payment-flow.spec.ts', 'refund-retry.spec.ts', 'prepaid-reconciliation.spec.ts', 'offline-mocked-recovery.spec.ts'],
   timeout: 60_000,
   use: { baseURL: 'http://localhost:3000', headless: true },
   webServer: {

@@ -262,7 +262,9 @@ export class PaymentService {
         `;
         if (active.length !== 1) throw new Error('Table session is no longer active');
       }
-      const roundNumber = sessionId ? (await tx.order.count({ where: { sessionId } })) + 1 : 1;
+      const roundNumber = sessionId
+        ? ((await tx.order.aggregate({ where: { sessionId }, _max: { roundNumber: true } }))._max.roundNumber || 0) + 1
+        : 1;
       return tx.order.create({
         data: {
           sessionId,
