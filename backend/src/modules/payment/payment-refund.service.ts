@@ -88,6 +88,42 @@ async function markUncertain(refund: PaymentRefund, actorId?: string) {
 }
 
 export class PaymentRefundService {
+  static async preview(restaurantId: string, orderId: string, paymentId: string) {
+    // The same capture validation is used on submission; the estimate is not a reservation.
+    const order = await db.order.findFirst({
+      where: { id: orderId, restaurantId }, include: { payment: true, paymentAttempt: true },
+    });
+    if (!order?.gatewayOrderId || !/^order_[A-Za-z0-9]+$/.test(order.gatewayOrderId)) throw new Error('Gateway order not found');
+    const normal = order.gatewayPaymentId === paymentId && order.paymentStatus === 'CONFIRMED' &&
+      order.payment?.status === 'CONFIRMED' && Number(order.payment.amount) === Number(order.totalAmount);
+    const late = order.paymentAttempt?.state === 'REVIEW' && Boolean(await db.paymentReviewEvent.findFirst({
+      where: { receipt: order.paymentAttempt.receipt, eventType: 'CAPTURE_OBSERVED', paymentId },
+    }));
+    if (!normal && !late) throw new Error('Provider capture is not linked to this order');
+    const restaurant = await db.restaurant.findUniqueOrThrow({ where: { id: restaurantId },
+      select: { razorpayKeyId: true, razorpaySecretEnc: true } });
+    const keys = providerKeys(restaurant);
+    if (!order.paymentAttempt || order.paymentAttempt.merchantKeyHash !== merchantHash(keys.keyId)) {
+      throw new Error('Merchant account does not match the original checkout');
+    }
+    const payment = await inspectProviderPayment(keys, paymentId);
+    const capturedPaise = Math.round(Number(order.totalAmount) * 100);
+    if (payment.providerOrderId !== order.gatewayOrderId || payment.amountPaise !== capturedPaise ||
+        !payment.captured || !['captured', 'refunded'].includes(payment.status)) {
+      throw new Error('No matching captured provider payment');
+    }
+    const totals = await db.paymentRefund.groupBy({ by: ['state'], where: {
+      restaurantId, paymentId, state: { in: ['REQUESTED', 'UNKNOWN', 'PENDING', 'PROCESSED'] },
+    }, _sum: { amountPaise: true } });
+    const reservedPaise = totals.filter(row => row.state !== 'PROCESSED')
+      .reduce((sum, row) => sum + (row._sum.amountPaise || 0), 0);
+    const processedPaise = totals.find(row => row.state === 'PROCESSED')?._sum.amountPaise || 0;
+    return { orderId, paymentId, capturedPaise, providerRefundedPaise: payment.refundedPaise,
+      reservedPaise, processedPaise,
+      availablePaise: Math.max(0, capturedPaise - Math.max(payment.refundedPaise, processedPaise) - reservedPaise),
+      checkedAt: new Date().toISOString() };
+  }
+
   static async request(input: RefundInput) {
     assertRefundsEnabled();
     if (!Number.isSafeInteger(input.amountPaise) || input.amountPaise <= 0 ||

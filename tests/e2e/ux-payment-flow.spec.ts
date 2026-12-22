@@ -6,6 +6,29 @@ test.beforeEach(async ({ page }) => {
       body: JSON.stringify({ success: false, data: null }) }));
 });
 
+test('owner service switch reports failed save and reloads the server state', async ({ page }) => {
+  await page.route('**/api/v1/auth/staff/me', route => route.fulfill({ json: { success: true, data: {
+    id: 'owner-ux', name: 'Owner', email: 'owner@example.test', role: 'OWNER',
+    restaurantId: 'restaurant-ux', setupCompleted: true,
+  } } }));
+  await page.route('**/api/v1/owner/analytics', route => route.fulfill({ json: { success: true, data: {
+    todayOrderCount: 0, todayRevenue: 0, totalUniqueCustomers: 0, topDishes: [], ordersByHour: [],
+  } } }));
+  await page.route('**/api/v1/complaints/restaurant/**', route => route.fulfill({ json: { success: true, data: [] } }));
+  await page.route('**/api/v1/owner/profile', route => route.request().method() === 'PATCH'
+    ? route.fulfill({ status: 503, json: { success: false, message: 'Unavailable' } })
+    : route.fulfill({ json: { success: true, data: { restaurant: {
+      allowDineIn: true, allowTakeaway: true, allowReservations: true, qrOrderingPaused: false,
+    } } } }));
+  await page.goto('/owner');
+  const pause = page.getByRole('button', { name: 'Pause New QR Orders (Rush)' });
+  await expect(pause).toBeEnabled({ timeout: 30000 });
+  await pause.click();
+  await expect(page.getByText('Could not confirm the update. Current settings were reloaded.')).toBeVisible();
+  await expect(pause).toBeEnabled();
+  await expect(page.getByRole('button', { name: /QR Orders PAUSED/ })).toHaveCount(0);
+});
+
 const session = {
   id: 'sess-ux', tableId: 'table-ux', tableNumber: 7,
   restaurantId: 'restaurant-ux', restaurantName: 'Test Restaurant',

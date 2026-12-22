@@ -4,8 +4,8 @@
     "hash": "983fb8e0ea6988719b5e589e34455e1c"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\playwright.ux.config.ts": {
-    "mtime": 1797834700.0117636,
-    "hash": "5ca27911530566988d606ed108c70c7e"
+    "mtime": 1797927202.1962855,
+    "hash": "c8217fcd3093302cf9b5ee4ac46fe8a7"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\apps\\operations\\vite.config.ts": {
     "mtime": 1797043224.64914,
@@ -16,7 +16,7 @@
     "hash": "59e4e8c99fb7b10160b2d098109c1e48"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\apps\\web\\next-env.d.ts": {
-    "mtime": 1797927015.5646405,
+    "mtime": 1797928246.60455,
     "hash": "c7b887684e81cfa5830eeeb7286485f6"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\apps\\web\\next.config.js": {
@@ -400,8 +400,8 @@
     "hash": "10f923fef3d6dbfeace2eea1b932c0a5"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\apps\\web\\app\\(pos)\\owner\\page.tsx": {
-    "mtime": 1797926829.3099208,
-    "hash": "9121f94409267e93f5433d16c175c1bd"
+    "mtime": 1797927986.7887192,
+    "hash": "3160288b3d049be667acf1e69be5289e"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\apps\\web\\app\\(pos)\\owner\\analytics\\page.tsx": {
     "mtime": 1797877639.1930923,
@@ -444,8 +444,8 @@
     "hash": "887b9abdee631c2ea15bde186ba0f4d3"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\apps\\web\\app\\(pos)\\owner\\payment-review\\page.tsx": {
-    "mtime": 1797926848.186274,
-    "hash": "7c51f7d1856033131c2045794e0bb107"
+    "mtime": 1797928062.6545541,
+    "hash": "a3917faa052f731aac6f183846e456ea"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\apps\\web\\app\\(pos)\\owner\\qr-cards\\page.tsx": {
     "mtime": 1796816137.7374597,
@@ -456,8 +456,8 @@
     "hash": "f8a0d96f694e30ead0aad18c644de126"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\apps\\web\\app\\(pos)\\owner\\refunds\\page.tsx": {
-    "mtime": 1797926847.903237,
-    "hash": "6f9ea1e20dfc8dd9ca8622793fc4acd2"
+    "mtime": 1797927957.0607343,
+    "hash": "ebf26804e50132329b99209975dbfb56"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\apps\\web\\app\\(pos)\\owner\\settings\\page.tsx": {
     "mtime": 1796826749.986383,
@@ -716,16 +716,16 @@
     "hash": "30cc7cd9d2bfa05d1f8252c1551b6e61"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\backend\\src\\modules\\payment\\payment-refund.service.ts": {
-    "mtime": 1797877052.0591924,
-    "hash": "2d70eca581904c57fa210a21860a1e5e"
+    "mtime": 1797927917.5652633,
+    "hash": "a35609db9c957ef376de5987bdcff202"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\backend\\src\\modules\\payment\\payment-review.service.ts": {
-    "mtime": 1797858677.1065576,
-    "hash": "f2de6a9aa3e07a890ccc3bb7052bbf4a"
+    "mtime": 1797927908.3956795,
+    "hash": "349963b77f1a44c7d2136ac523d1bebd"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\backend\\src\\modules\\payment\\payment.controller.ts": {
-    "mtime": 1797876704.5433688,
-    "hash": "1abe8e3e89729a66f51dae0fb59f8fd7"
+    "mtime": 1797927932.4097836,
+    "hash": "ace5bc68d4e277c06cbac8a61e6ddc02"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\backend\\src\\modules\\payment\\payment.service.ts": {
     "mtime": 1797858596.4482698,
@@ -812,8 +812,8 @@
     "hash": "b22227ea75a50799e694489f2c82e8d0"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\backend\\src\\tests\\owner-analytics-revenue-api.ts": {
-    "mtime": 1797876892.5790918,
-    "hash": "56454be28aa24478e0e4e3cde713c98c"
+    "mtime": 1797928113.7923028,
+    "hash": "010a6494b779058c96c29642619a6ef7"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\backend\\src\\tests\\payment-attempts-api.ts": {
     "mtime": 1797858234.8984172,
@@ -824,8 +824,8 @@
     "hash": "c7faea5b90bb4fa75a859549ec0f35b0"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\backend\\src\\tests\\payment-refunds-api.ts": {
-    "mtime": 1797876735.3131406,
-    "hash": "58209ea7002027be2a97658365e7ef7b"
+    "mtime": 1797927977.9773326,
+    "hash": "63c176e838247b5ad04499cf0262274e"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\backend\\src\\tests\\payment-reset-race-api.ts": {
     "mtime": 1797575625.7072542,
@@ -836,8 +836,8 @@
     "hash": "3598aa407d0e4cfc7233cfd40b2fc5d5"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\backend\\src\\tests\\payment-review-api.ts": {
-    "mtime": 1797858717.8566644,
-    "hash": "e70da85ad75d8a97d20c9d46ffa6b0f9"
+    "mtime": 1797928076.7583754,
+    "hash": "cc5bef20330bb1097695bf2d18780957"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\backend\\src\\tests\\prepaid-table-api.ts": {
     "mtime": 1797858215.372855,
@@ -967,9 +967,13 @@
     "mtime": 1796833483.6460032,
     "hash": "edff1f40bdeabc18232fce788a7231fd"
   },
+  "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\tests\\e2e\\refund-retry.spec.ts": {
+    "mtime": 1797927977.978513,
+    "hash": "d63b10d748666fc841e7ddfe34b2ee1a"
+  },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\tests\\e2e\\ux-payment-flow.spec.ts": {
-    "mtime": 1797926826.4233449,
-    "hash": "7b4a8604ec8c711adcf3c4e19ad7a3b9"
+    "mtime": 1797928143.5339546,
+    "hash": "59e53f6fe9ed87008a6ddac2ea498b7b"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\tests\\e2e\\v2-admin-provisioning.spec.ts": {
     "mtime": 1797050661.025269,
@@ -992,8 +996,8 @@
     "hash": "e58d8da70a8c7b60666cfe15317434b7"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\chitchat-context.md": {
-    "mtime": 1797926993.12368,
-    "hash": "95281a2c6750b4bcffd3a3f91a8fe124"
+    "mtime": 1797928301.504788,
+    "hash": "c5be3046eb54635fd075b371b64e84be"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\GEMINI.md": {
     "mtime": 1797613194.198062,
@@ -1008,7 +1012,7 @@
     "hash": "1644c95f8a1d3536cfdbcefcedb1ffbb"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\apps\\web\\AGENTS.md": {
-    "mtime": 1797926888.4317143,
+    "mtime": 1797928047.663423,
     "hash": "52c86b72e163b3f31eb1ecba5472250d"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\docs\\README.md": {
@@ -1036,8 +1040,8 @@
     "hash": "c37f0576b4d5b9e66262ed9f4df2dc0f"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\docs\\context-management\\00-ACTIVE-HANDOFF.md": {
-    "mtime": 1797926980.9589174,
-    "hash": "e0c773f8203f02342dad8c7177f147c3"
+    "mtime": 1797928290.1926768,
+    "hash": "c96a06e00779c754495e3baaceb6c7e2"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\docs\\context-management\\01-PRODUCT-ARCHITECTURE.md": {
     "mtime": 1797043322.4157372,
@@ -1080,16 +1084,16 @@
     "hash": "1286256a3441e772aa0f153a6ff416e1"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\docs\\context-management\\11-REFUNDS-AND-RECONCILIATION.md": {
-    "mtime": 1797926980.9559164,
-    "hash": "a127bc2b955ff47b07b10d84def15002"
+    "mtime": 1797928290.1946783,
+    "hash": "b56bb7a6332ce60dcc989a92296875af"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\docs\\context-management\\12-DATABASE-RECOVERY-DRILL.md": {
     "mtime": 1797658080.8852077,
     "hash": "f263afe537612495113d6585c5248d8e"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\docs\\context-management\\13-RELEASE-READINESS.md": {
-    "mtime": 1797926980.9579165,
-    "hash": "2a4d3c7ba19b4cfbaf2d0921df3b3b26"
+    "mtime": 1797928290.1956768,
+    "hash": "27d1b51ba7e02b00ee726345e1aa7e9d"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\packages\\print-bridge\\README.md": {
     "mtime": 1796817785.2216463,

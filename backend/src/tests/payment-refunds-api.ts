@@ -153,6 +153,16 @@ test('refunds are tenant-scoped, capped, idempotent and reconciled against provi
   });
   const ownerToken = token(owner1, restaurant.id);
   const secondToken = token(owner2, restaurant.id);
+  const preview = (bearer: string | null, orderId = normal.order.id, paymentId = normal.paymentId) =>
+    fetch(base + '/refunds/preview', { method: 'POST', headers: { 'Content-Type': 'application/json',
+      ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}) }, body: JSON.stringify({ orderId, paymentId }) });
+  assert.equal((await preview(null)).status, 401);
+  assert.equal((await preview(token(chef, restaurant.id))).status, 403);
+  assert.equal((await preview(token(inactive, restaurant.id))).status, 403);
+  assert.equal((await preview(token(foreignOwner, foreign.id))).status, 409);
+  const initialPreview = await preview(ownerToken);
+  assert.equal(initialPreview.status, 200);
+  assert.equal((await initialPreview.json()).data.availablePaise, 5000);
   const firstBody = body(normal.order.id, normal.paymentId, 3000);
   assert.equal((await request(null, firstBody)).status, 401);
   assert.equal((await request(token(chef, restaurant.id), firstBody)).status, 403);
@@ -164,6 +174,9 @@ test('refunds are tenant-scoped, capped, idempotent and reconciled against provi
   assert.equal(firstResponse.status, 200);
   const first = (await firstResponse.json()).data;
   assert.equal(first.state, 'PENDING');
+  const afterPreview = (await (await preview(ownerToken)).json()).data;
+  assert.equal(afterPreview.reservedPaise, 3000);
+  assert.equal(afterPreview.availablePaise, 2000);
   assert.equal(posts.length, 1);
   const duplicate = await request(ownerToken, firstBody);
   assert.equal(duplicate.status, 200);

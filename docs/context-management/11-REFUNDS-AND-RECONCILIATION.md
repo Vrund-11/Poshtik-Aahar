@@ -15,7 +15,7 @@ For every paid order, compare provider payment/capture IDs and captured amount w
 ## Activation and remaining work
 
 - Run real Razorpay **test** key checks for partial and full refunds, duplicate requests, timeout retry, provider `409` in-flight response, `refund.created`, `refund.processed` and `refund.failed` webhooks, and receipt lookup. Synthetic transport cannot establish exact provider behavior.
-- Add a provider-verified captured payment and remaining balance view to the owner screen. Add customer confirmation and refund timing text after the real provider test.
+- The owner screen can check the provider capture and display an estimated remaining balance accounting for pending local reservations. The estimate is not a reservation; submission validates again. Add customer confirmation and refund timing text after the real provider test.
 - Reconcile any terminal-state conflict event or prolonged UNKNOWN state manually against the provider; never infer success from a local timeout. A definite provider rejection currently remains UNKNOWN conservatively until reconciliation.
 - Decide the business policy for loyalty reversal, stock, invoice/credit-note and GST adjustment with an accountant and a pilot restaurant. The current refund does not mutate these records.
 - Complete full-shift acceptance, off-host recovery, security and performance gates in `13-RELEASE-READINESS.md` before production activation.

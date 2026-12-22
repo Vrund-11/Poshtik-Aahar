@@ -6,7 +6,7 @@ import { db } from '@foodmart/database';
 import { rateLimit, getClientIp } from '../../middleware/rateLimit';
 import { TokenPayload } from '../../lib/jwt';
 import { PaymentService } from './payment.service';
-import { checkPaymentReview } from './payment-review.service';
+import { checkPaymentReview, recordRefundedCapture } from './payment-review.service';
 import { PaymentRefundService } from './payment-refund.service';
 
 const paymentRouter = new Hono();
@@ -151,6 +151,29 @@ paymentRouter.post('/review/:receipt/check', authMiddleware(),
   }
 );
 
+// Record a provider-verified outcome for one observed capture; the order review remains open.
+paymentRouter.post('/review/:receipt/refunded-capture', authMiddleware(),
+  rateLimit({ keyPrefix: 'payment_review_refunded', windowSec: 60, max: 10,
+    keyFn: c => (c.get('user') as TokenPayload).userId }),
+  zValidator('json', z.object({ paymentId: z.string().regex(/^pay_[A-Za-z0-9]+$/) })),
+  async c => {
+    const user = c.get('user') as TokenPayload;
+    const staff = await db.staff.findUnique({ where: { id: user.userId },
+      select: { restaurantId: true, role: true, isActive: true } });
+    if (!staff?.isActive || staff.role !== 'OWNER') return c.json({ success: false, message: 'Forbidden' }, 403);
+    try {
+      const data = await recordRefundedCapture({ receipt: c.req.param('receipt'),
+        restaurantId: staff.restaurantId, actorId: user.userId, paymentId: c.req.valid('json').paymentId });
+      return c.json({ success: true, data });
+    } catch (err: any) {
+      const message = err?.message || 'Could not verify refunded capture';
+      const status = message === 'Recorded capture not found' || message === 'Payment review not found' ? 404 :
+        message.startsWith('Provider check failed') ? 503 : 409;
+      return c.json({ success: false, message }, status);
+    }
+  }
+);
+
 function presentRefund<T extends { requestBody: string; idempotencyKey: string }>(row: T) {
   const { requestBody: _body, idempotencyKey: _key, ...publicRow } = row;
   return publicRow;
@@ -176,6 +199,25 @@ paymentRouter.get('/refunds', authMiddleware(), async c => {
   });
   return c.json({ success: true, data: refunds.map(presentRefund) });
 });
+
+paymentRouter.post('/refunds/preview', authMiddleware(),
+  rateLimit({ keyPrefix: 'refund_preview', windowSec: 60, max: 10,
+    keyFn: c => (c.get('user') as TokenPayload).userId }),
+  zValidator('json', z.object({ orderId: z.string().min(1).max(200),
+    paymentId: z.string().regex(/^pay_[A-Za-z0-9]+$/) })), async c => {
+    const user = c.get('user') as TokenPayload;
+    const staff = await db.staff.findUnique({ where: { id: user.userId },
+      select: { restaurantId: true, role: true, isActive: true } });
+    if (!staff?.isActive || staff.role !== 'OWNER') return c.json({ success: false, message: 'Forbidden' }, 403);
+    try {
+      const { orderId, paymentId } = c.req.valid('json');
+      const data = await PaymentRefundService.preview(staff.restaurantId, orderId, paymentId);
+      return c.json({ success: true, data });
+    } catch (err: any) {
+      return c.json({ success: false, message: err?.message || 'Refund balance check failed' }, 409);
+    }
+  }
+);
 
 paymentRouter.post('/refunds', authMiddleware(),
   rateLimit({ keyPrefix: 'refund_request', windowSec: 60, max: 5,

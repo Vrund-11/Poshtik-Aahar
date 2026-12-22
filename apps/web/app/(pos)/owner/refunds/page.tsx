@@ -16,6 +16,7 @@ export default function RefundsPage() {
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
   const [pending, setPending] = useState<Request | null>(null);
+  const [preview, setPreview] = useState<{ orderId: string; paymentId: string; capturedPaise: number; providerRefundedPaise: number; reservedPaise: number; availablePaise: number; checkedAt: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -60,12 +61,26 @@ export default function RefundsPage() {
         localStorage.removeItem(key);
         setPending(null);
         setNotice('Request recorded as ' + response.data.state + '. Only PROCESSED confirms a refund.');
-        setOrderId(''); setPaymentId(''); setAmount(''); setReason('');
+        setOrderId(''); setPaymentId(''); setAmount(''); setReason(''); setPreview(null);
         await refresh();
       });
     } catch (err: any) {
       setError((err?.message || 'Request outcome is unknown') + '. Check the ledger and provider before starting another request. Retry uses the same request ID.');
     } finally { lock.current = false; setBusy(false); }
+  }
+
+  async function checkBalance() {
+    if (busy || !orderId.trim() || !/^pay_[A-Za-z0-9]+$/.test(paymentId.trim())) {
+      setError('Enter a valid order ID and Razorpay payment ID first.'); return;
+    }
+    const requestedOrder = orderId.trim(), requestedPayment = paymentId.trim();
+    setBusy(true); setError(''); setPreview(null);
+    try {
+      const response: any = await api.post('/payments/refunds/preview', { orderId: requestedOrder, paymentId: requestedPayment });
+      if (!response?.success || !response.data) throw new Error(response?.message || 'Could not check balance');
+      setPreview(response.data);
+    } catch (err: any) { setError(err?.message || 'Could not check balance'); }
+    finally { setBusy(false); }
   }
 
   async function submit(event: React.FormEvent) {
@@ -75,6 +90,9 @@ export default function RefundsPage() {
     const paise = Math.round(Number(amount) * 100);
     if (!Number.isSafeInteger(paise) || paise <= 0 || !/^pay_[A-Za-z0-9]+$/.test(paymentId.trim()) || reason.trim().length < 10 || !orderId.trim()) {
       setError('Enter a valid order ID, payment ID, amount and a reason of at least 10 characters.'); return;
+    }
+    if (!preview || preview.orderId !== orderId.trim() || preview.paymentId !== paymentId.trim() || paise > preview.availablePaise) {
+      setError('Check the balance for this payment and enter an amount within the available estimate.'); return;
     }
     if (!window.confirm(`Request a test refund of ${money(paise)} for ${paymentId.trim()}? Confirm the payment and amount in Razorpay first.`)) return;
     await send({ requestId: crypto.randomUUID(), orderId: orderId.trim(), paymentId: paymentId.trim(), amountPaise: paise, reason: reason.trim() });
@@ -131,8 +149,14 @@ export default function RefundsPage() {
             </div>
           ) : (
             <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
-              <label className="text-sm">Foodmart order ID<input required value={orderId} onChange={e => setOrderId(e.target.value)} className="mt-1 w-full rounded border p-2" /></label>
-              <label className="text-sm">Razorpay payment ID<input required value={paymentId} onChange={e => setPaymentId(e.target.value)} placeholder="pay_…" className="mt-1 w-full rounded border p-2" /></label>
+              <label className="text-sm">Foodmart order ID<input required value={orderId} onChange={e => { setOrderId(e.target.value); setPreview(null); }} className="mt-1 w-full rounded border p-2" /></label>
+              <label className="text-sm">Razorpay payment ID<input required value={paymentId} onChange={e => { setPaymentId(e.target.value); setPreview(null); }} placeholder="pay_…" className="mt-1 w-full rounded border p-2" /></label>
+              <div className="sm:col-span-2">
+                <button type="button" disabled={busy} onClick={() => void checkBalance()} className="rounded border px-3 py-2 text-sm disabled:opacity-50">Check refundable balance</button>
+                {preview && preview.orderId === orderId.trim() && preview.paymentId === paymentId.trim() && (
+                  <p role="status" className="mt-2 text-sm">Captured {money(preview.capturedPaise)} · Provider refunded {money(preview.providerRefundedPaise)} · Pending or uncertain {money(preview.reservedPaise)} · Available estimate {money(preview.availablePaise)}. Checked {new Date(preview.checkedAt).toLocaleString()}. Balance may change; it is checked again on submission.</p>
+                )}
+              </div>
               <label className="text-sm">Amount in rupees<input required inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} className="mt-1 w-full rounded border p-2" /></label>
               <label className="text-sm">Reason<input required minLength={10} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} className="mt-1 w-full rounded border p-2" /></label>
               <button disabled={busy || !key} className="w-fit rounded bg-amber-800 px-4 py-2 text-white disabled:opacity-50">Review and request refund</button>

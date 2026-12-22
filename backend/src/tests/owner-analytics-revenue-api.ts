@@ -9,6 +9,8 @@ import { getIstDayRange } from '../lib/dateIst';
 import { signAccessToken } from '../lib/jwt';
 import { ownerRouter } from '../modules/owner/owner.controller';
 import { TableRepository } from '../modules/table/table.repository';
+import { generateRestaurantExportWorkbook } from '../modules/owner/export.service';
+import { unzipSync, strFromU8 } from 'fflate';
 
 // Run only with a fresh disposable local database whose name starts with
 // foodmart_analytics_regression_. Never run this against shared development data.
@@ -169,4 +171,16 @@ test('owner analytics counts orders while recognizing only confirmed settlements
   assert.equal(zReport.netRevenue, 200);
   assert.equal(zReport.paymentBreakdown.UPI, 140);
   assert.equal(zReport.taxSummary.totalGst, 0);
+
+  const workbook = await generateRestaurantExportWorkbook(restaurant.id);
+  const files = unzipSync(new Uint8Array(workbook));
+  const manifest = strFromU8(files['xl/workbook.xml']);
+  assert.match(manifest, /Refunds/);
+  const worksheets = Object.entries(files)
+    .filter(([name]) => /^xl\/worksheets\/sheet\d+\.xml$/.test(name))
+    .map(([, data]) => strFromU8(data)).join('\n');
+  const strings = strFromU8(files['xl/sharedStrings.xml']);
+  assert.match(strings, /pay_paid_today/);
+  assert.doesNotMatch(strings, /pay_foreign/);
+  assert.match(worksheets, /<v>40<\/v>/);
 });

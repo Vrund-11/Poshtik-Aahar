@@ -60,7 +60,8 @@ test('payment review queue is limited to active owner/manager and their restaura
     const paymentId = new URL(request.url).pathname.split('/').at(-1);
     if (paymentId === 'pay_down') throw new Error('gateway unavailable');
     return Response.json({ id: paymentId, order_id: paymentId === 'pay_wrong' ? 'order_foreign' : 'order_reviewfixture',
-      amount: 5000, amount_refunded: 0, currency: 'INR', status: 'captured', captured: true });
+      amount: 5000, amount_refunded: paymentId === 'pay_old' ? 5000 : 0, currency: 'INR',
+      status: paymentId === 'pay_old' ? 'refunded' : 'captured', captured: true });
   };
 
   const server = serve({ fetch: paymentRouter.fetch, hostname: '127.0.0.1', port: 0 });
@@ -128,6 +129,28 @@ test('payment review queue is limited to active owner/manager and their restaura
   assert.equal(longHistory.body.data[0].events.length, 20);
   assert.ok(longHistory.body.data[0].capturePaymentIds.includes('pay_old'));
   assert.ok(!longHistory.body.data[0].events.some((event: { paymentId: string }) => event.paymentId === 'pay_old'));
+
+  const resolveCapture = async (bearer: string, paymentId: string) => {
+    const response = await fetch(base + '/review/' + visibleReceipt + '/refunded-capture', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + bearer, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paymentId }),
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  assert.equal((await resolveCapture(token(one.staff[1], one.id), 'pay_old')).status, 403);
+  assert.equal((await resolveCapture(token(two.staff[0], two.id), 'pay_old')).status, 404);
+  assert.equal((await resolveCapture(token(one.staff[0], one.id), 'pay_unseen')).status, 404);
+  await db.paymentReviewEvent.create({ data: { receipt: visibleReceipt, orderId: visible.id,
+    restaurantId: one.id, eventType: 'CAPTURE_OBSERVED', paymentId: 'pay_reviewfixture' } });
+  assert.equal((await resolveCapture(token(one.staff[0], one.id), 'pay_reviewfixture')).status, 409);
+  const outcomes = await Promise.all([
+    resolveCapture(token(one.staff[0], one.id), 'pay_old'),
+    resolveCapture(token(one.staff[0], one.id), 'pay_old'),
+  ]);
+  assert.ok(outcomes.every(outcome => outcome.status === 200 && outcome.body.data.reviewOpen === true));
+  assert.equal(await db.paymentReviewEvent.count({ where: { receipt: visibleReceipt,
+    eventType: 'CAPTURE_FULLY_REFUNDED', paymentId: 'pay_old' } }), 1);
+  assert.equal((await db.paymentAttempt.findUniqueOrThrow({ where: { receipt: visibleReceipt } })).state, 'REVIEW');
 
   await db.staff.update({ where: { id: one.staff[0].id }, data: { isActive: false } });
   assert.equal((await get(token(one.staff[0], one.id))).status, 403);

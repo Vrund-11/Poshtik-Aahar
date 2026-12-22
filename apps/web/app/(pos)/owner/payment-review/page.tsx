@@ -67,6 +67,7 @@ export default function PaymentReviewPage() {
   const [checkingReceipt, setCheckingReceipt] = useState<string | null>(null);
   const [checkErrors, setCheckErrors] = useState<Record<string, string>>({});
   const [checkResults, setCheckResults] = useState<Record<string, ProviderCheck>>({});
+  const [recorded, setRecorded] = useState<Record<string, string>>({});
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -111,6 +112,23 @@ export default function PaymentReviewPage() {
     } finally {
       setCheckingReceipt(null);
       void refresh();
+    }
+  }
+
+  async function recordRefund(item: Review, paymentId: string) {
+    if (!window.confirm(`Verify and record the full refund for ${paymentId}? This will check Razorpay again. The payment review will stay open.`)) return;
+    setCheckingReceipt(item.receipt);
+    setCheckErrors(previous => ({ ...previous, [item.receipt]: '' }));
+    setRecorded(previous => ({ ...previous, [item.receipt]: '' }));
+    try {
+      const response: any = await api.post('/payments/review/' + encodeURIComponent(item.receipt) + '/refunded-capture', { paymentId });
+      if (!response?.success) throw new Error(response?.message || 'Could not verify full refund');
+      setRecorded(previous => ({ ...previous, [item.receipt]: paymentId }));
+      void refresh();
+    } catch (err: any) {
+      setCheckErrors(previous => ({ ...previous, [item.receipt]: err?.message || 'Could not verify full refund. Keep the review open.' }));
+    } finally {
+      setCheckingReceipt(null);
     }
   }
 
@@ -237,12 +255,22 @@ export default function PaymentReviewPage() {
                     {checkErrors[item.receipt] && (
                       <p role="alert" className="mt-2 text-xs font-semibold text-error">{checkErrors[item.receipt]}</p>
                     )}
+                    {recorded[item.receipt] && (
+                      <p role="status" className="mt-2 text-xs font-semibold text-amber-950">Full refund verified and recorded for {recorded[item.receipt]}. The overall review remains open.</p>
+                    )}
                     {result && (
                       <div role="status" className="mt-2 rounded-lg border border-amber-400 bg-white p-3 text-xs text-amber-950">
                         <p className="font-semibold">Provider check for {result.paymentId}</p>
                         <p>Status: {result.status} · Captured: {result.captured ? 'yes' : 'no'}</p>
                         <p>Amount: {rupees(result.amountPaise)} · Refunded at check: {rupees(result.refundedPaise)}</p>
                         <p className="mt-1">This check did not refund or settle the order.</p>
+                        {result.status === 'refunded' && result.captured && result.refundedPaise === result.amountPaise && item.capturePaymentIds.includes(result.paymentId) && (
+                          <button type="button" onClick={() => void recordRefund(item, result.paymentId)}
+                            disabled={checkingReceipt !== null || loading}
+                            className="mt-2 rounded-lg bg-amber-900 px-3 py-2 font-semibold text-white disabled:opacity-50">
+                            Verify and record full refund
+                          </button>
+                        )}
                       </div>
                     )}
                   </section>

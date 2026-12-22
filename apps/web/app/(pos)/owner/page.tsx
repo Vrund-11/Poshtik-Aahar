@@ -50,33 +50,52 @@ export default function OwnerDashboard() {
     qrOrderingPaused: false,
   });
 
+  const [flagsLoaded, setFlagsLoaded] = useState(false);
+  const [flagsSaving, setFlagsSaving] = useState(false);
+  const [flagsError, setFlagsError] = useState('');
+
+  const loadOutletFlags = async () => {
+    const response: any = await api.get('/api/v1/owner/profile');
+    if (!response?.success || !response.data?.restaurant) throw new Error('Service settings unavailable');
+    const r = response.data.restaurant;
+    setRestFlags({
+      allowDineIn: Boolean(r.allowDineIn), allowTakeaway: Boolean(r.allowTakeaway),
+      allowReservations: Boolean(r.allowReservations), qrOrderingPaused: Boolean(r.qrOrderingPaused),
+    });
+    setFlagsLoaded(true);
+  };
+
   const toggleOutletFlag = async (key: keyof typeof restFlags) => {
-    const nextVal = !restFlags[key];
-    setRestFlags((prev) => ({ ...prev, [key]: nextVal }));
+    if (!flagsLoaded || flagsSaving) return;
+    setFlagsSaving(true);
+    setFlagsError('');
     try {
-      await api.patch('/owner/profile', { [key]: nextVal });
-    } catch {}
+      const response: any = await api.patch('/owner/profile', { [key]: !restFlags[key] });
+      if (!response?.success) throw new Error('Update failed');
+      await loadOutletFlags();
+    } catch {
+      setFlagsLoaded(false);
+      try {
+        await loadOutletFlags();
+        setFlagsError('Could not confirm the update. Current settings were reloaded.');
+      } catch {
+        setFlagsError('Could not load current settings. Retry before changing service switches.');
+      }
+    } finally {
+      setFlagsSaving(false);
+    }
   };
 
   useEffect(() => {
     if (!user) return;
     const fetchOwnerDashboard = async () => {
       try {
-        const [res, profRes]: any = await Promise.all([
+        const [res]: any = await Promise.all([
           api.get('/api/v1/owner/analytics'),
-          api.get('/api/v1/owner/profile').catch(() => null),
+          loadOutletFlags().catch(() => setFlagsError('Could not load current service settings. Retry before changing switches.')),
         ]);
         if (res.success && res.data) {
           setData(res.data);
-        }
-        if (profRes?.success && profRes.data?.restaurant) {
-          const r = profRes.data.restaurant;
-          setRestFlags({
-            allowDineIn: Boolean(r.allowDineIn),
-            allowTakeaway: Boolean(r.allowTakeaway),
-            allowReservations: Boolean(r.allowReservations),
-            qrOrderingPaused: Boolean(r.qrOrderingPaused),
-          });
         }
         if (user.restaurantId) {
           const complaintsRes: any = await api.get(
@@ -155,28 +174,41 @@ export default function OwnerDashboard() {
               key={sw.key}
               type="button"
               onClick={() => toggleOutletFlag(sw.key)}
+              disabled={!flagsLoaded || flagsSaving}
+              aria-pressed={flagsLoaded ? restFlags[sw.key] : undefined}
               className={`px-3 py-1.5 rounded-lg font-semibold border ${
                 restFlags[sw.key]
                   ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                   : 'bg-stone-100 border-stone-200 text-stone-600'
               }`}
             >
-              {sw.label}: {restFlags[sw.key] ? 'ON' : 'OFF'}
+              {sw.label}: {!flagsLoaded ? 'Unknown' : restFlags[sw.key] ? 'ON' : 'OFF'}
             </button>
           ))}
         </div>
         <button
           type="button"
           onClick={() => toggleOutletFlag('qrOrderingPaused')}
+          disabled={!flagsLoaded || flagsSaving}
+          aria-pressed={flagsLoaded ? restFlags.qrOrderingPaused : undefined}
           className={`px-3.5 py-1.5 rounded-lg font-bold border ${
             restFlags.qrOrderingPaused
               ? 'bg-red-600 text-white border-red-700'
               : 'bg-white border-red-200 text-red-700 hover:bg-red-50'
           }`}
         >
-          {restFlags.qrOrderingPaused ? 'QR Orders PAUSED (Click to Resume)' : 'Pause New QR Orders (Rush)'}
+          {!flagsLoaded ? 'QR ordering status unknown' : restFlags.qrOrderingPaused ? 'QR Orders PAUSED (Click to Resume)' : 'Pause New QR Orders (Rush)'}
         </button>
       </div>
+
+      {flagsError && <div role="alert" className="text-sm text-red-700">{flagsError}{' '}
+        {!flagsLoaded && <button type="button" className="underline" disabled={flagsSaving} onClick={async () => {
+          setFlagsSaving(true);
+          try { await loadOutletFlags(); setFlagsError(''); }
+          catch { setFlagsError('Could not load current settings. Try again.'); }
+          finally { setFlagsSaving(false); }
+        }}>Retry</button>}
+      </div>}
 
       {/* Real DB KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
