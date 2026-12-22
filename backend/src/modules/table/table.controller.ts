@@ -1,5 +1,7 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
+import { z } from 'zod';
+import { reconcileHistoricalPrepaid } from './prepaid-reconciliation.service';
 
 import {
   initiateSessionSchema,
@@ -24,6 +26,24 @@ function getSessionAuth(c: any): SessionAuthContext {
 }
 
 const router = new Hono();
+
+router.post('/:id/prepaid-reconciliation', authMiddleware(),
+  rateLimit({ keyPrefix: 'prepaid_reconciliation', windowSec: 60, max: 10 }),
+  zValidator('json', z.object({
+    orderId: z.string().min(1).max(200),
+    servicePaise: z.number().int().min(0).max(999999999),
+    roundOffPaise: z.number().int().min(-50).max(50),
+    evidenceReference: z.string().trim().min(10).max(500),
+  })), async c => {
+    try {
+      const data = await reconcileHistoricalPrepaid({
+        sessionId: c.req.param('id'), actorId: c.get('user').userId, ...c.req.valid('json'),
+      });
+      return c.json({ success: true, data });
+    } catch (err: any) {
+      return c.json({ success: false, message: err.message }, err.message === 'Forbidden' ? 403 : 409);
+    }
+  });
 
 // ─────────────────────────────────────────────
 // PUBLIC BILL VIEW (Zero-login WhatsApp invoice link)

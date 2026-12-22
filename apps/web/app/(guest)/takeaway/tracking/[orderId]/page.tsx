@@ -20,6 +20,7 @@ interface OrderDetails {
   tokenNumber: string;
   totalAmount: number;
   paymentStatus?: string;
+  refundSummary?: { processedPaise: number; checking: boolean; failed: boolean };
   gatewayOrderId?: string | null;
   items: OrderItem[];
   createdAt: string;
@@ -162,6 +163,14 @@ export default function TakeawayTrackingPage() {
               : 'Amount due at pickup'}</span>
             <span className="text-[#B02F00]">₹{order.totalAmount}</span>
           </div>
+          {order.refundSummary && (order.refundSummary.processedPaise > 0 || order.refundSummary.checking || order.refundSummary.failed) && (
+            <section aria-label="Refund status" className="rounded-lg bg-[#FCF9F3] p-3 text-sm space-y-1">
+              <h3 className="font-semibold">Refund status</h3>
+              {order.refundSummary.processedPaise > 0 && <p>Refund processed: ₹{(order.refundSummary.processedPaise / 100).toFixed(2)}. Your payment provider may take additional time to credit it.</p>}
+              {order.refundSummary.checking && <p>A refund request is being checked. Contact the restaurant for help.</p>}
+              {order.refundSummary.failed && <p>A refund request failed. Contact the restaurant for help.</p>}
+            </section>
+          )}
         </div>
       </main>
     </div>

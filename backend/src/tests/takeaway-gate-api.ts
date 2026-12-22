@@ -6,6 +6,7 @@ import { once } from 'node:events';
 import { serve } from '@hono/node-server';
 import { db } from '@foodmart/database';
 import { signAccessToken } from '../lib/jwt';
+import { makeOrderAccessKey } from '../lib/orderAccess';
 import { takeawayRouter } from '../modules/takeaway/takeaway.controller';
 
 test('online takeaway draft is hidden, cannot be manually settled, and retry key leaks no tracker', async t => {
@@ -42,6 +43,7 @@ test('online takeaway draft is hidden, cannot be manually settled, and retry key
   assert.ok(address && typeof address !== 'string');
   t.after(async () => {
     server.close();
+    await db.paymentRefund.deleteMany({ where: { orderId: order.id } });
     await db.order.delete({ where: { id: order.id } });
     await db.restaurant.delete({ where: { id: restaurant.id } });
     await db.customer.delete({ where: { id: customer.id } });
@@ -60,6 +62,22 @@ test('online takeaway draft is hidden, cannot be manually settled, and retry key
     });
     return { status: response.status, data: await response.json() };
   };
+
+  await db.paymentRefund.createMany({ data: [
+    { restaurantId: restaurant.id, orderId: order.id, paymentId: 'pay_refund1', amountPaise: 2500,
+      idempotencyKey: randomUUID(), requestBody: '{}', state: 'PROCESSED', reason: 'Test refund reason', requestedById: staff.id },
+    { restaurantId: restaurant.id, orderId: order.id, paymentId: 'pay_refund1', amountPaise: 1000,
+      idempotencyKey: randomUUID(), requestBody: '{}', state: 'UNKNOWN', reason: 'Test refund reason', requestedById: staff.id },
+  ] });
+  const unauthorized = await call('/' + order.id, 'GET', undefined, false);
+  assert.equal(unauthorized.status, 401);
+  assert.equal(JSON.stringify(unauthorized.data).includes('refundSummary'), false);
+  const badKey = await call('/' + order.id + '?key=wrong', 'GET', undefined, false);
+  assert.equal(badKey.status, 401);
+  const guest = await call('/' + order.id + '?key=' + encodeURIComponent(makeOrderAccessKey(order.id)), 'GET', undefined, false);
+  assert.equal(guest.status, 200);
+  assert.deepEqual(guest.data.data.refundSummary, { processedPaise: 2500, checking: true, failed: false });
+  assert.equal(JSON.stringify(guest.data.data.refundSummary).includes('pay_refund1'), false);
 
   const list = await call('/restaurant/' + restaurant.id);
   assert.equal(list.status, 200);

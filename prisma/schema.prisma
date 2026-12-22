@@ -1106,6 +1106,21 @@ model PaymentAttempt {
 
 // Review evidence is appended by application code; retention/deletion remains an explicit operation.
 // Keep order and restaurant IDs as snapshots so historical records remain attributable.
+// Owner-supplied evidence for a restored historical prepaid charge snapshot.
+model PrepaidReconciliation {
+  id                String   @id @default(cuid())
+  restaurantId      String
+  sessionId         String
+  orderId           String   @unique
+  actorId           String
+  servicePaise      Int
+  roundOffPaise     Int
+  evidenceReference String
+  createdAt         DateTime @default(now())
+
+  @@index([restaurantId, createdAt])
+}
+
 model PaymentReviewEvent {
   id              String         @id @default(cuid())
   receipt         String

@@ -107,7 +107,11 @@ test('concurrent creates, lost responses, duplicate capture and late payment rec
     entity: { ...payment(1), id: 'pay_2' },
   } } });
   const conflictingSignature = createHmac('sha256', hookSecret).update(conflictingPayload).digest('hex');
+  // Simulate a future manual resolution while retaining the first capture's review ID.
+  await db.paymentAttempt.update({ where: { orderId: second.orderId }, data: { state: 'RESOLVED' } });
   await assert.rejects(PaymentService.handleWebhook(conflictingPayload, conflictingSignature, restaurantId), /manual reconciliation/);
+  assert.equal((await read(second.orderId)).state, 'REVIEW');
+  assert.equal((await read(second.orderId)).reviewPaymentId, 'pay_1');
   await assert.rejects(PaymentService.handleWebhook(conflictingPayload, conflictingSignature, restaurantId), /manual reconciliation/);
   const observed = await db.paymentReviewEvent.findMany({ where: { orderId: second.orderId }, orderBy: { paymentId: 'asc' } });
   assert.deepEqual(observed.map(event => event.paymentId), ['pay_1', 'pay_2']);

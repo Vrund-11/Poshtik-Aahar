@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { db } from '@foodmart/database';
 import { PaymentService } from '../modules/payment/payment.service';
 import { TableService } from '../modules/table/table.service';
+import { reconcileHistoricalPrepaid } from '../modules/table/prepaid-reconciliation.service';
 
 const enabled = process.env.ALLOW_SEEDED_DB_TESTS === 'true' && process.env.NODE_ENV === 'development' &&
   process.env.ALLOW_MOCK_PAYMENTS === 'true';
@@ -28,6 +29,7 @@ test('pending drafts block close, captured rounds credit once and late captures 
   const owner = restaurant.staff[0].id;
   t.after(async () => {
     try {
+      await db.prepaidReconciliation.deleteMany({ where: { restaurantId } });
       await db.paymentReviewEvent.deleteMany({ where: { restaurantId } });
       await db.payment.deleteMany({ where: { order: { restaurantId } } });
       await db.orderItem.deleteMany({ where: { order: { restaurantId } } });
@@ -106,7 +108,19 @@ test('pending drafts block close, captured rounds credit once and late captures 
   await db.order.update({ where: { id: changedTax.order.orderId }, data: { serviceCharge: null, roundOff: null } });
   assert.equal((await changedTax.preview()).paymentPending, true);
   await assert.rejects(changedTax.close(), /pending gateway/);
-  await db.order.update({ where: { id: changedTax.order.orderId }, data: { serviceCharge: 10, roundOff: 0.5 } });
+  const reconciliation = { sessionId: changedTax.session.id, orderId: changedTax.order.orderId,
+    actorId: owner, servicePaise: 1000, roundOffPaise: 50, evidenceReference: 'Original receipt 12345' };
+  await assert.rejects(reconcileHistoricalPrepaid({ ...reconciliation, actorId: 'foreign' }), /Forbidden/);
+  await assert.rejects(reconcileHistoricalPrepaid({ ...reconciliation, servicePaise: 900 }), /captured total/);
+  assert.equal(await db.prepaidReconciliation.count({ where: { orderId: changedTax.order.orderId } }), 0);
+  const attempts = await Promise.allSettled([
+    reconcileHistoricalPrepaid(reconciliation), reconcileHistoricalPrepaid(reconciliation),
+  ]);
+  assert.equal(attempts.filter(result => result.status === 'fulfilled').length, 1);
+  assert.equal(await db.prepaidReconciliation.count({ where: { orderId: changedTax.order.orderId } }), 1);
+  const evidence = await db.prepaidReconciliation.findUniqueOrThrow({ where: { orderId: changedTax.order.orderId } });
+  assert.equal(evidence.evidenceReference, 'Original receipt 12345');
+  assert.equal(evidence.actorId, owner);
   assert.equal((await changedTax.close()).grandTotal, 116);
   await db.taxConfig.delete({ where: { restaurantId } });
 
@@ -129,5 +143,15 @@ test('pending drafts block close, captured rounds credit once and late captures 
   const review = await db.paymentAttempt.findUniqueOrThrow({ where: { orderId: late.order.orderId } });
   assert.equal(review.reason, 'CAPTURE_AFTER_SESSION_CLOSE');
   assert.equal(review.reviewPaymentId, late.paymentId);
+  // Simulate a future resolution, then observe a distinct capture on the closed session.
+  await db.paymentAttempt.update({ where: { orderId: late.order.orderId }, data: { state: 'RESOLVED' } });
+  const laterPaymentId = 'pay_mock_' + (Date.now() + 1234);
+  await assert.rejects(PaymentService.confirmPrepaidOrder({ razorpayOrderId: late.order.razorpayOrderId,
+    razorpayPaymentId: laterPaymentId }), /manual reconciliation/);
+  const reopened = await db.paymentAttempt.findUniqueOrThrow({ where: { orderId: late.order.orderId } });
+  assert.equal(reopened.state, 'REVIEW');
+  assert.equal(reopened.reviewPaymentId, late.paymentId);
+  assert.equal(await db.paymentReviewEvent.count({ where: { orderId: late.order.orderId,
+    eventType: 'CAPTURE_OBSERVED', paymentId: laterPaymentId } }), 1);
   assert.equal(await db.payment.count({ where: { orderId: late.order.orderId } }), 0);
 });

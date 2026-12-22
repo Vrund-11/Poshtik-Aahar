@@ -900,6 +900,13 @@ export default function ManagerFloorPlan() {
                             <p className="font-semibold text-[11px] text-[#B02F00]">
                               Round {o.roundNumber || 1} {o.kotNumber ? `· KOT #${o.kotNumber}` : ''}
                             </p>
+                            {user?.role === 'OWNER' && o.gatewayOrderId && o.paymentStatus === 'CONFIRMED' &&
+                              o.serviceCharge == null && o.roundOff == null && (
+                              <a className="block font-semibold text-[#B02F00] underline"
+                                href={`/owner/prepaid-reconciliation?sessionId=${encodeURIComponent(sessionDetails.id)}&orderId=${encodeURIComponent(o.id)}`}>
+                                Restore original prepaid charges
+                              </a>
+                            )}
                             {o.items.map((item: any) => (
                               <div key={item.id} className="flex justify-between">
                                 <span>{item.quantity}× {item.name}</span>

@@ -584,10 +584,21 @@ router.get('/:id', optionalAuthMiddleware(), async (c) => {
   }
 
   const sanitized = sanitizeOrder(order);
+  // Only expose a minimal summary after the order access check above.
+  const refundTotals = await db.paymentRefund.groupBy({
+    by: ['state'],
+    where: { orderId: order.id, restaurantId: order.restaurantId,
+      state: { in: ['REQUESTED', 'UNKNOWN', 'PENDING', 'PROCESSED', 'FAILED'] } },
+    _sum: { amountPaise: true },
+    _count: { _all: true },
+  });
+  const processedPaise = refundTotals.find(row => row.state === 'PROCESSED')?._sum.amountPaise || 0;
+  const checking = refundTotals.some(row => ['REQUESTED', 'UNKNOWN', 'PENDING'].includes(row.state));
+  const failed = refundTotals.some(row => row.state === 'FAILED');
 
   return c.json({
     success: true,
-    data: sanitized,
+    data: { ...sanitized, refundSummary: { processedPaise, checking, failed } },
   });
 });
 

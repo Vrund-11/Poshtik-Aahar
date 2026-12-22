@@ -140,6 +140,7 @@ export default function OwnerDashboard() {
     { title: 'Menu & Pricing', desc: 'Items, modifiers & sync', href: '/owner/menu', icon: 'restaurant_menu' },
     { title: 'Daily Z-Report', desc: 'Cash, UPI & GST audit', href: '/owner/z-report', icon: 'receipt_long' },
     { title: 'Refunds', desc: 'Review test refunds', href: '/owner/refunds', icon: 'currency_rupee' },
+    { title: 'Historical prepaid', desc: 'Restore charges from original records', href: '/owner/prepaid-reconciliation', icon: 'history' },
   ];
 
   return (

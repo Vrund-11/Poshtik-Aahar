@@ -80,11 +80,12 @@ test('takeaway tracking shows amount due and cancellation accurately', async ({ 
   let status = 'READY';
   let gatewayOrderId: string | null = null;
   let paymentStatus = 'PENDING';
+  let refundSummary = { processedPaise: 0, checking: false, failed: false };
   await page.route('**/api/v1/takeaway/order-ux', route =>
     route.fulfill({ status: 200, contentType: 'application/json',
       body: JSON.stringify({ success: true, data: {
         id: 'order-ux', status, tokenNumber: 'TK-1234',
-        totalAmount: 125, paymentStatus, gatewayOrderId,
+        totalAmount: 125, paymentStatus, gatewayOrderId, refundSummary,
         items: [{ id: 'item-ux', name: 'Thali', quantity: 1, unitPrice: 125, totalPrice: 125 }],
         createdAt: new Date().toISOString(),
       } }) }));
@@ -106,4 +107,9 @@ test('takeaway tracking shows amount due and cancellation accurately', async ({ 
   status = 'CANCELLED';
   await page.reload();
   await expect(page.getByText('Payment recorded online')).toBeVisible();
+  refundSummary = { processedPaise: 2500, checking: true, failed: false };
+  await page.reload();
+  await expect(page.getByText(/Refund processed: ₹25.00/)).toBeVisible();
+  await expect(page.getByText('A refund request is being checked. Contact the restaurant for help.')).toBeVisible();
+  await expect(page.getByText('A refund request failed. Contact the restaurant for help.')).toHaveCount(0);
 });

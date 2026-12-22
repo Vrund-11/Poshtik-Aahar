@@ -407,17 +407,24 @@ export class PaymentService {
             data: { state: 'REVIEW', reason: 'CAPTURE_AFTER_SESSION_CLOSE',
               reviewPaymentId: params.razorpayPaymentId, updatedAt: new Date() },
           });
-          if (order.paymentAttempt) await tx.paymentReviewEvent.createMany({
-            data: [{
-              receipt: order.paymentAttempt.receipt, orderId: order.id, restaurantId: order.restaurantId,
-              eventType: 'CAPTURE_OBSERVED', paymentId: params.razorpayPaymentId,
-              providerOrderId: params.razorpayOrderId,
-              amountPaise: Math.round(Number(order.totalAmount) * 100),
-              evidence: { source: keys.isMock ? 'local_mock' : params.skipSignatureCheck ? 'signed_webhook' : 'provider_fetch' },
-              dedupeKey: `${order.paymentAttempt.receipt}:capture:${params.razorpayPaymentId}`,
-              reason: 'CAPTURE_AFTER_SESSION_CLOSE',
-            }], skipDuplicates: true,
-          });
+          if (order.paymentAttempt) {
+            const observation = await tx.paymentReviewEvent.createMany({
+              data: [{
+                receipt: order.paymentAttempt.receipt, orderId: order.id, restaurantId: order.restaurantId,
+                eventType: 'CAPTURE_OBSERVED', paymentId: params.razorpayPaymentId,
+                providerOrderId: params.razorpayOrderId,
+                amountPaise: Math.round(Number(order.totalAmount) * 100),
+                evidence: { source: keys.isMock ? 'local_mock' : params.skipSignatureCheck ? 'signed_webhook' : 'provider_fetch' },
+                dedupeKey: `${order.paymentAttempt.receipt}:capture:${params.razorpayPaymentId}`,
+                reason: 'CAPTURE_AFTER_SESSION_CLOSE',
+              }], skipDuplicates: true,
+            });
+            // A newly observed capture must be visible even if an earlier review was closed.
+            if (observation.count) await tx.paymentAttempt.updateMany({
+              where: { orderId: order.id, state: { not: 'REVIEW' } },
+              data: { state: 'REVIEW', reason: 'CAPTURE_AFTER_SESSION_CLOSE', updatedAt: new Date() },
+            });
+          }
           return null;
         }
         activeTableId = active.tableId;
@@ -447,17 +454,24 @@ export class PaymentService {
             data: { state: 'REVIEW', reason: 'LATE_OR_CONFLICTING_CAPTURE',
               reviewPaymentId: params.razorpayPaymentId, updatedAt: new Date() },
           });
-          if (order.paymentAttempt) await tx.paymentReviewEvent.createMany({
-            data: [{
-              receipt: order.paymentAttempt.receipt, orderId: order.id, restaurantId: order.restaurantId,
-              eventType: 'CAPTURE_OBSERVED', paymentId: params.razorpayPaymentId,
-              providerOrderId: params.razorpayOrderId,
-              amountPaise: Math.round(Number(order.totalAmount) * 100),
-              evidence: { source: keys.isMock ? 'local_mock' : params.skipSignatureCheck ? 'signed_webhook' : 'provider_fetch' },
-              dedupeKey: `${order.paymentAttempt.receipt}:capture:${params.razorpayPaymentId}`,
-              reason: 'LATE_OR_CONFLICTING_CAPTURE',
-            }], skipDuplicates: true,
-          });
+          if (order.paymentAttempt) {
+            const observation = await tx.paymentReviewEvent.createMany({
+              data: [{
+                receipt: order.paymentAttempt.receipt, orderId: order.id, restaurantId: order.restaurantId,
+                eventType: 'CAPTURE_OBSERVED', paymentId: params.razorpayPaymentId,
+                providerOrderId: params.razorpayOrderId,
+                amountPaise: Math.round(Number(order.totalAmount) * 100),
+                evidence: { source: keys.isMock ? 'local_mock' : params.skipSignatureCheck ? 'signed_webhook' : 'provider_fetch' },
+                dedupeKey: `${order.paymentAttempt.receipt}:capture:${params.razorpayPaymentId}`,
+                reason: 'LATE_OR_CONFLICTING_CAPTURE',
+              }], skipDuplicates: true,
+            });
+            // A newly observed capture must be visible even if an earlier review was closed.
+            if (observation.count) await tx.paymentAttempt.updateMany({
+              where: { orderId: order.id, state: { not: 'REVIEW' } },
+              data: { state: 'REVIEW', reason: 'LATE_OR_CONFLICTING_CAPTURE', updatedAt: new Date() },
+            });
+          }
           return null;
         }
         return { alreadyConfirmed: true, updatedOrder: existing };

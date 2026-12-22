@@ -27,8 +27,10 @@ export default function OwnerOffersPage() {
   const [punchCount, setPunchCount] = useState('4');
   const [punchMsg, setPunchMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   const loadAll = async () => {
+    setError('');
     try {
       const [offerRes, rulesRes, crmRes, catRes] = await Promise.all([
         api.get<any>('/offers'),
@@ -36,6 +38,9 @@ export default function OwnerOffersPage() {
         api.get<any>('/crm/config').catch(() => ({ success: false })),
         api.get<any>('/owner/menus/categories').catch(() => ({ success: false })),
       ]);
+      if (!offerRes.success || !rulesRes.success || !crmRes.success || !catRes.success) {
+        setError('Some offer or loyalty data could not be loaded. Retry before making changes.');
+      }
       if (offerRes.success && offerRes.data) {
         setOffers(offerRes.data.offers || []);
         setCombos(offerRes.data.combos || []);
@@ -54,7 +59,9 @@ export default function OwnerOffersPage() {
         setMenuItems(flat);
         if (flat.length > 0 && !punchItemId) setPunchItemId(flat[0].id);
       }
-    } catch {}
+    } catch {
+      setError('Could not load offers. Check your connection and retry.');
+    }
   };
 
   useEffect(() => {
@@ -65,6 +72,7 @@ export default function OwnerOffersPage() {
     e.preventDefault();
     if (!title.trim()) return;
     setBusy(true);
+    setError('');
     try {
       await api.post('/offers', {
         title: title.trim(),
@@ -79,6 +87,8 @@ export default function OwnerOffersPage() {
       setTitle('');
       setRewardLabel('');
       await loadAll();
+    } catch (err: any) {
+      setError(err?.message || 'The request could not be completed. Refresh and check before retrying.');
     } finally {
       setBusy(false);
     }
@@ -86,9 +96,12 @@ export default function OwnerOffersPage() {
 
   const handleSuggestCombos = async () => {
     setBusy(true);
+    setError('');
     try {
       const res: any = await api.post('/offers/combos/suggest', {});
       if (res.success) setSuggestions(res.data || []);
+    } catch (err: any) {
+      setError(err?.message || 'The request could not be completed. Refresh and check before retrying.');
     } finally {
       setBusy(false);
     }
@@ -96,6 +109,7 @@ export default function OwnerOffersPage() {
 
   const handlePublishCombo = async (sug: any) => {
     setBusy(true);
+    setError('');
     try {
       await api.post('/offers/combos', {
         name: sug.name,
@@ -105,6 +119,8 @@ export default function OwnerOffersPage() {
       });
       setSuggestions((prev) => prev.filter((x) => x.name !== sug.name));
       await loadAll();
+    } catch (err: any) {
+      setError(err?.message || 'The request could not be completed. Refresh and check before retrying.');
     } finally {
       setBusy(false);
     }
@@ -118,6 +134,8 @@ export default function OwnerOffersPage() {
           Automatically show discount badges on the QR menu and apply best deals at bill settlement.
         </p>
       </div>
+
+      {error && <div role="alert" className="rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-900">{error} <button type="button" onClick={() => void loadAll()} className="ml-2 underline">Reload</button></div>}
 
       <form onSubmit={handleCreateOffer} className="bg-surface-container-low p-lg rounded-xl border border-outline-variant/30 grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
         <div className="md:col-span-2">
