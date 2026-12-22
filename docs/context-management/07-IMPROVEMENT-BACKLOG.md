@@ -13,6 +13,6 @@ Status values: TODO, IN PROGRESS, DONE, BLOCKED. Record revision, commands and e
 - [ ] P1: Profile and optimize the largest measured bottlenecks, with before/after and regression checks.
 - [ ] P1: Review frontend performance, real workflows, logs, security and operations.
 - [ ] P2: Compare Prisma and Drizzle on actual project code for clarity, transaction correctness, schema migrations and maintenance; record decision. Partial: isolated order guard and rollback comparison, provisional decision to retain Prisma; full order/settlement and concurrent parity remain. See `14-ORM-COMPARISON.md`.
-- [ ] P2: Implement and benchmark a Rust prototype of a measured bottleneck against Node with equivalent business logic; record decision.
+- [ ] P2: Implement and benchmark a Rust prototype of a measured bottleneck against Node with equivalent business logic; record decision. Partial: exploratory onboarding read model compiled and matched six synthetic cases; short-run results are in `15-RUST-READINESS-EXPERIMENT.md`. This is not a measured order bottleneck or full parity.
 - [ ] P2: Rehearse a full simulated restaurant shift and recovery.
 - [ ] Release gate, deferred: real payment sandbox, staging, real devices, pilot and operational readiness.
