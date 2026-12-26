@@ -33,6 +33,7 @@ export interface LocalOfflineSession {
   status: 'ACTIVE' | 'CLOSED';
   orders: Array<{
     clientIdempotencyKey: string;
+    syncState?: 'PENDING' | 'SYNCED';
     items: Array<{
       menuItemId: string;
       name: string;
@@ -59,6 +60,7 @@ export interface PendingSettlement {
   id?: number;
   sessionId?: string;
   localSessionId?: string;
+  tableId?: string;
   clientIdempotencyKey: string;
   payload: {
     discountAmount?: number;
@@ -74,6 +76,7 @@ export interface FailedSyncItem {
   kind: 'COUNTER_ORDER' | 'SETTLEMENT';
   sessionId?: string;
   localSessionId?: string;
+  tableId?: string;
   clientIdempotencyKey: string;
   payload: any;
   errorMessage: string;
@@ -86,6 +89,16 @@ export interface SyncResult {
   remaining: number;
   failedCount: number;
   authExpired: boolean;
+  blockedSettlements?: number;
+  settlementBlockReason?: 'BROWSER_LOCK_UNAVAILABLE' | 'UNRESOLVED_ORDERS';
+}
+
+export function settlementBlockMessage(result: SyncResult): string | null {
+  if (!result.blockedSettlements) return null;
+  if (result.settlementBlockReason === 'BROWSER_LOCK_UNAVAILABLE') {
+    return 'Offline bills remain in this browser profile because it cannot safely coordinate sync between tabs. Keep this profile and contact support before settling.';
+  }
+  return 'Offline bills remain queued until their table orders are confirmed. Retry failed orders or reconcile them with staff before settling.';
 }
 
 class PosOfflineDB extends Dexie {
@@ -201,7 +214,7 @@ export function computeOfflineGstTotals(
   return { discountAmount: safeDiscount, serviceCharge, cgstAmount, sgstAmount, roundOff, grandTotal };
 }
 
-export async function recordLocalSessionOrder(params: {
+async function recordLocalSessionOrderUnlocked(params: {
   tableId: string;
   tableNumber?: number;
   serverSessionId?: string | null;
@@ -216,7 +229,7 @@ export async function recordLocalSessionOrder(params: {
     notes?: string;
   }>;
 }): Promise<string> {
-  if (!posOfflineDb) return `local_${params.tableId}_${Date.now()}`;
+  if (!posOfflineDb) throw new Error('Offline storage is unavailable; the order was not saved');
   const existing = await posOfflineDb.localSessions
     .where('tableId')
     .equals(params.tableId)
@@ -234,6 +247,7 @@ export async function recordLocalSessionOrder(params: {
       ...existing.orders,
       {
         clientIdempotencyKey: params.clientIdempotencyKey,
+        syncState: 'PENDING' as const,
         items: mappedItems,
         subtotal,
         createdAt: Date.now(),
@@ -261,6 +275,7 @@ export async function recordLocalSessionOrder(params: {
     orders: [
       {
         clientIdempotencyKey: params.clientIdempotencyKey,
+        syncState: 'PENDING' as const,
         items: mappedItems,
         subtotal,
         createdAt: Date.now(),
@@ -286,11 +301,11 @@ export async function getLocalSessionForTable(tableId: string): Promise<LocalOff
   return found || null;
 }
 
-export async function queueCounterOrderOffline(
+async function queueCounterOrderOfflineUnlocked(
   payload: any,
   localSessionId?: string
 ): Promise<void> {
-  if (!posOfflineDb) return;
+  if (!posOfflineDb) throw new Error('Offline storage is unavailable; the order was not saved');
   await posOfflineDb.pendingOrders.add({
     clientIdempotencyKey: payload.clientIdempotencyKey,
     localSessionId,
@@ -299,25 +314,46 @@ export async function queueCounterOrderOffline(
   });
 }
 
+// Web Locks coordinate replay and queue writes across tabs. Browsers without the API
+// may save offline work, but automatic settlement replay remains disabled.
+async function withOfflineQueueLock<T>(work: () => Promise<T>): Promise<T> {
+  if (typeof navigator !== 'undefined' && navigator.locks) {
+    return navigator.locks.request('foodmart-pos-offline-queue', work);
+  }
+  return work();
+}
+
+export async function queueCounterOrderOffline(payload: any, localSessionId?: string): Promise<void> {
+  await withOfflineQueueLock(() => queueCounterOrderOfflineUnlocked(payload, localSessionId));
+}
+
+export async function queueDineInCounterOrderOffline(
+  payload: any, params: Parameters<typeof recordLocalSessionOrderUnlocked>[0]
+): Promise<string> {
+  if (!posOfflineDb) throw new Error('Offline storage is unavailable; the order was not saved');
+  return withOfflineQueueLock(() => posOfflineDb!.transaction('rw', posOfflineDb!.localSessions, posOfflineDb!.pendingOrders, async () => {
+    const localSessionId = await recordLocalSessionOrderUnlocked(params);
+    await queueCounterOrderOfflineUnlocked(payload, localSessionId);
+    return localSessionId;
+  }));
+}
+
 export async function queueSettlementOffline(
   sessionId: string | undefined,
   payload: PendingSettlement['payload'],
-  localSessionId?: string
+  localSessionId?: string,
+  tableId?: string
 ): Promise<void> {
-  if (!posOfflineDb) return;
-  await posOfflineDb.pendingSettlements.add({
-    sessionId,
-    localSessionId,
-    clientIdempotencyKey: payload.clientIdempotencyKey,
-    payload,
-    createdAt: Date.now(),
-  });
-  if (localSessionId) {
-    await posOfflineDb.localSessions.update(localSessionId, {
-      status: 'CLOSED',
-      updatedAt: Date.now(),
+  if (!posOfflineDb) throw new Error('Offline storage is unavailable; the settlement was not saved');
+  await withOfflineQueueLock(() => posOfflineDb!.transaction('rw', posOfflineDb!.pendingSettlements, posOfflineDb!.localSessions, async () => {
+    await posOfflineDb!.pendingSettlements.add({
+      sessionId, localSessionId, tableId, clientIdempotencyKey: payload.clientIdempotencyKey,
+      payload, createdAt: Date.now(),
     });
-  }
+    if (localSessionId) await posOfflineDb!.localSessions.update(localSessionId, {
+      status: 'CLOSED', updatedAt: Date.now(),
+    });
+  }));
 }
 
 export async function getPendingOfflineCount(): Promise<number> {
@@ -341,7 +377,13 @@ export async function getFailedSyncCount(): Promise<number> {
 
 export async function dismissFailedSyncItem(id: number): Promise<void> {
   if (!posOfflineDb) return;
-  await posOfflineDb.failedSyncItems.delete(id);
+  await withOfflineQueueLock(async () => {
+    const item = await posOfflineDb!.failedSyncItems.get(id);
+    if (item?.kind === 'COUNTER_ORDER' && item.payload?.orderType !== 'TAKEAWAY') {
+      throw new Error('A failed table order must be reconciled or retried before settlement');
+    }
+    await posOfflineDb!.failedSyncItems.delete(id);
+  });
 }
 
 export async function retryFailedSyncItem(id: number): Promise<SyncResult> {
@@ -356,23 +398,19 @@ export async function retryFailedSyncItem(id: number): Promise<SyncResult> {
     };
   }
 
-  if (item.kind === 'COUNTER_ORDER') {
-    await posOfflineDb.pendingOrders.add({
-      clientIdempotencyKey: item.clientIdempotencyKey,
-      localSessionId: item.localSessionId,
-      payload: item.payload,
-      createdAt: item.createdAt,
-    });
-  } else {
-    await posOfflineDb.pendingSettlements.add({
-      sessionId: item.sessionId,
-      localSessionId: item.localSessionId,
-      clientIdempotencyKey: item.clientIdempotencyKey,
-      payload: item.payload,
-      createdAt: item.createdAt,
-    });
-  }
-  await posOfflineDb.failedSyncItems.delete(id);
+  await withOfflineQueueLock(() => posOfflineDb!.transaction('rw', posOfflineDb!.pendingOrders, posOfflineDb!.pendingSettlements, posOfflineDb!.failedSyncItems, async () => {
+    const current = await posOfflineDb!.failedSyncItems.get(id);
+    if (!current) return;
+    if (current.kind === 'COUNTER_ORDER') {
+      await posOfflineDb!.pendingOrders.add({ clientIdempotencyKey: current.clientIdempotencyKey,
+        localSessionId: current.localSessionId, payload: current.payload, createdAt: current.createdAt });
+    } else {
+      await posOfflineDb!.pendingSettlements.add({ sessionId: current.sessionId,
+        localSessionId: current.localSessionId, tableId: current.tableId,
+        clientIdempotencyKey: current.clientIdempotencyKey, payload: current.payload, createdAt: current.createdAt });
+    }
+    await posOfflineDb!.failedSyncItems.delete(id);
+  }));
   return syncAllOfflineWork();
 }
 
@@ -410,6 +448,8 @@ async function runSyncInternal(): Promise<SyncResult> {
 
   let synced = 0;
   let authExpired = false;
+  let blockedSettlements = 0;
+  let settlementBlockReason: SyncResult['settlementBlockReason'];
   const localSessionMap = new Map<string, string>();
 
   // Preload any already-resolved local sessions from IndexedDB
@@ -441,15 +481,24 @@ async function runSyncInternal(): Promise<SyncResult> {
       const res: any = await sendWithAuthRetry(() =>
         api.post('/orders/counter', row.payload, { skipAuthRedirect: true })
       );
-      const createdSessionId = res?.data?.sessionId;
-      if (row.localSessionId && createdSessionId) {
-        localSessionMap.set(row.localSessionId, createdSessionId);
-        await posOfflineDb.localSessions.update(row.localSessionId, {
-          serverSessionId: createdSessionId,
-          updatedAt: Date.now(),
-        });
-      }
-      if (row.id !== undefined) await posOfflineDb.pendingOrders.delete(row.id);
+      if (!res?.success || !res.data?.id) throw new Error('Order response could not be verified');
+      const createdSessionId = res.data.sessionId;
+      await posOfflineDb.transaction('rw', posOfflineDb.localSessions, posOfflineDb.pendingOrders, async () => {
+        if (row.localSessionId) {
+          const local = await posOfflineDb!.localSessions.get(row.localSessionId);
+          if (!local || !createdSessionId || (local.serverSessionId && local.serverSessionId !== createdSessionId) ||
+              !local.orders.some(order => order.clientIdempotencyKey === row.clientIdempotencyKey)) {
+            throw new Error('Order session could not be verified');
+          }
+          await posOfflineDb!.localSessions.update(row.localSessionId, {
+            serverSessionId: createdSessionId, updatedAt: Date.now(),
+            orders: local.orders.map(order => order.clientIdempotencyKey === row.clientIdempotencyKey
+              ? { ...order, syncState: 'SYNCED' as const } : order),
+          });
+        }
+        if (row.id !== undefined) await posOfflineDb!.pendingOrders.delete(row.id);
+      });
+      if (row.localSessionId && createdSessionId) localSessionMap.set(row.localSessionId, createdSessionId);
       synced++;
     } catch (err: any) {
       const status = getErrorStatus(err);
@@ -462,24 +511,28 @@ async function runSyncInternal(): Promise<SyncResult> {
       }
       if (isPermanentBusinessError(err)) {
         // Move to dead-letter table instead of silently deleting
-        await posOfflineDb.failedSyncItems.add({
-          kind: 'COUNTER_ORDER',
-          localSessionId: row.localSessionId,
-          clientIdempotencyKey: row.clientIdempotencyKey,
-          payload: row.payload,
-          errorMessage: err?.message || `Server rejected request (${status})`,
-          statusCode: status,
-          createdAt: row.createdAt,
+        await posOfflineDb.transaction('rw', posOfflineDb.failedSyncItems, posOfflineDb.pendingOrders, async () => {
+          await posOfflineDb!.failedSyncItems.add({
+            kind: 'COUNTER_ORDER', localSessionId: row.localSessionId,
+            clientIdempotencyKey: row.clientIdempotencyKey, payload: row.payload,
+            errorMessage: err?.message || `Server rejected request (${status})`,
+            statusCode: status, createdAt: row.createdAt,
+          });
+          if (row.id !== undefined) await posOfflineDb!.pendingOrders.delete(row.id);
         });
-        if (row.id !== undefined) await posOfflineDb.pendingOrders.delete(row.id);
         continue;
       }
       break;
     }
   }
 
-  // 2. Replay queued settlements (resolving linked offline walk-in localSessionId -> serverSessionId)
-  if (!authExpired) {
+  // 2. Settlement requires a browser-wide lock and confirmed replay of every
+  // potentially related table order. Unknown linkage blocks rather than guessing.
+  if (!authExpired && (typeof navigator === 'undefined' || !navigator.locks)) {
+    blockedSettlements = await posOfflineDb.pendingSettlements.count();
+    if (blockedSettlements) settlementBlockReason = 'BROWSER_LOCK_UNAVAILABLE';
+  }
+  if (!authExpired && typeof navigator !== 'undefined' && navigator.locks) {
     const settlements = await posOfflineDb.pendingSettlements.orderBy('createdAt').toArray();
     for (const row of settlements) {
       let targetSessionId = row.sessionId;
@@ -488,16 +541,46 @@ async function runSyncInternal(): Promise<SyncResult> {
       }
 
       if (!targetSessionId) {
-        // Linked counter order hasn't synced yet — wait without deleting
+        blockedSettlements++;
+        settlementBlockReason = 'UNRESOLVED_ORDERS';
+        continue;
+      }
+
+      const [unresolvedOrders, failedItems, sessions] = await Promise.all([
+        posOfflineDb.pendingOrders.toArray(), posOfflineDb.failedSyncItems.toArray(),
+        posOfflineDb.localSessions.toArray(),
+      ]);
+      const target = sessions.find(s => s.localSessionId === row.localSessionId) ||
+        sessions.find(s => s.serverSessionId === targetSessionId);
+      const targetTable = row.tableId || target?.tableId;
+      const couldBelong = (localId: string | undefined, orderTable: string | undefined) => {
+        if (localId && row.localSessionId && localId === row.localSessionId) return true;
+        const local = sessions.find(s => s.localSessionId === localId);
+        const table = orderTable || local?.tableId;
+        if (table && targetTable) return table === targetTable;
+        if (local?.serverSessionId && targetSessionId) return local.serverSessionId === targetSessionId;
+        return true;
+      };
+      const pendingBlocks = unresolvedOrders.some(order => order.payload?.orderType !== 'TAKEAWAY' &&
+        couldBelong(order.localSessionId, order.payload?.tableId));
+      const failedBlocks = failedItems.some(item => item.kind === 'COUNTER_ORDER' &&
+        item.payload?.orderType !== 'TAKEAWAY' && couldBelong(item.localSessionId, item.payload?.tableId));
+      // Older sessions without per-order confirmation are intentionally unresolved.
+      const localBlocks = sessions.some(session => session.orders.some(order => order.syncState !== 'SYNCED') &&
+        couldBelong(session.localSessionId, session.tableId));
+      if (pendingBlocks || failedBlocks || localBlocks) {
+        blockedSettlements++;
+        settlementBlockReason = 'UNRESOLVED_ORDERS';
         continue;
       }
 
       try {
-        await sendWithAuthRetry(() =>
+        const result: any = await sendWithAuthRetry(() =>
           api.post(`/sessions/${targetSessionId}/confirm-payment`, row.payload, {
             skipAuthRedirect: true,
           })
         );
+        if (!result?.success) throw new Error('Settlement response could not be verified');
         if (row.id !== undefined) await posOfflineDb.pendingSettlements.delete(row.id);
         if (row.localSessionId) {
           await posOfflineDb.localSessions.delete(row.localSessionId).catch(() => {});
@@ -517,6 +600,7 @@ async function runSyncInternal(): Promise<SyncResult> {
             kind: 'SETTLEMENT',
             sessionId: targetSessionId,
             localSessionId: row.localSessionId,
+            tableId: row.tableId,
             clientIdempotencyKey: row.clientIdempotencyKey,
             payload: row.payload,
             errorMessage: err?.message || `Server rejected settlement (${status})`,
@@ -535,12 +619,12 @@ async function runSyncInternal(): Promise<SyncResult> {
     getPendingOfflineCount(),
     getFailedSyncCount(),
   ]);
-  return { synced, remaining, failedCount, authExpired };
+  return { synced, remaining, failedCount, authExpired, blockedSettlements, settlementBlockReason };
 }
 
 export async function syncAllOfflineWork(): Promise<SyncResult> {
   if (activeSyncPromise) return activeSyncPromise;
-  activeSyncPromise = runSyncInternal().finally(() => {
+  activeSyncPromise = withOfflineQueueLock(runSyncInternal).finally(() => {
     activeSyncPromise = null;
   });
   return activeSyncPromise;

@@ -10,10 +10,11 @@ import {
   cacheTablesOffline,
   getCachedTablesOffline,
   cacheTaxOffline,
-  recordLocalSessionOrder,
+  queueDineInCounterOrderOffline,
   queueCounterOrderOffline,
   getPendingOfflineCount,
   syncPendingOrders,
+  settlementBlockMessage,
 } from '../lib/offlineQueue';
 import { printKotTicket } from '../lib/thermalPrinter';
 
@@ -254,8 +255,10 @@ function CounterPosContent() {
 
     try {
       const res: any = await api.post('/orders/counter', payload);
+      if (!res?.success || !res.data?.id) throw new Error(res?.message || 'Order response could not be verified. Check the order list before retrying.');
+      let printFailed = false;
       if (autoPrintKot) {
-        await printKotTicket({
+        try { await printKotTicket({
           kotNumber: res.data?.kotNumber,
           orderId: res.data?.id || idempotencyKey,
           tableLabel,
@@ -263,11 +266,11 @@ function CounterPosContent() {
           notes: orderNotes,
           createdAt: new Date(),
           items: cart.map((c) => ({ name: c.name, quantity: c.quantity, notes: c.notes })),
-        });
+        }); } catch { printFailed = true; }
       }
       setCart([]);
       setOrderNotes('');
-      setStatusMsg(`KOT sent (${res.data?.tokenNumber || tableLabel})`);
+      setStatusMsg(`KOT sent (${res.data?.tokenNumber || tableLabel}).${printFailed ? ' Printing failed; check the printer.' : ''}`);
       loadData();
     } catch (err: any) {
       const isNetworkErr =
@@ -275,9 +278,9 @@ function CounterPosContent() {
         err?.message?.toLowerCase().includes('fetch') ||
         err?.message?.toLowerCase().includes('network');
       if (isNetworkErr) {
-        let localSessionId: string | undefined;
+        try {
         if (orderType === 'DINE_IN' && selectedTableId) {
-          localSessionId = await recordLocalSessionOrder({
+          await queueDineInCounterOrderOffline(payload, {
             tableId: selectedTableId,
             tableNumber: selectedTable?.number,
             guestName: customerName.trim() || undefined,
@@ -296,22 +299,27 @@ function CounterPosContent() {
               t.id === selectedTableId ? { ...t, status: 'ORDER_PENDING' } : t
             )
           );
+        } else {
+          await queueCounterOrderOffline(payload);
         }
-        await queueCounterOrderOffline(payload, localSessionId);
+        let printFailed = false;
         if (autoPrintKot) {
-          await printKotTicket({
+          try { await printKotTicket({
             orderId: idempotencyKey,
             tableLabel: `${tableLabel} (OFFLINE)`,
             notes: orderNotes,
             createdAt: new Date(),
             items: cart.map((c) => ({ name: c.name, quantity: c.quantity, notes: c.notes })),
-          });
+          }); } catch { printFailed = true; }
         }
         setCart([]);
         setOrderNotes('');
-        const count = await getPendingOfflineCount();
-        setOfflineQueued(count);
-        setStatusMsg(`Saved offline (${count} queued).`);
+        const count = await getPendingOfflineCount().catch(() => null);
+        if (count !== null) setOfflineQueued(count);
+        setStatusMsg(`${count === null ? 'Saved offline; queue count unavailable.' : `Saved offline (${count} queued).`}${printFailed ? ' Printing failed; check the printer.' : ''}`);
+        } catch (storageError: any) {
+          setStatusMsg(storageError?.message || 'Could not save the order offline. Keep the cart and ask staff to check before retrying.');
+        }
       } else {
         setStatusMsg(err.message || 'Failed to place counter order');
       }
@@ -334,7 +342,7 @@ function CounterPosContent() {
               onClick={async () => {
                 const res = await syncPendingOrders();
                 setOfflineQueued(res.remaining);
-                setStatusMsg(`Synced ${res.synced} offline orders.`);
+                setStatusMsg(settlementBlockMessage(res) || `Synced ${res.synced} offline item(s).`);
               }}
               className="px-3 py-1.5 rounded-lg bg-amber-50 text-amber-800 text-xs font-semibold border border-amber-300"
             >

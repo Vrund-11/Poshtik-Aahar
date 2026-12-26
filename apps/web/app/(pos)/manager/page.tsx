@@ -426,14 +426,17 @@ export default function ManagerFloorPlan() {
         await queueSettlementOffline(
           sessionDetails.id || undefined,
           settlePayload,
-          sessionDetails.localSessionId
+          sessionDetails.localSessionId,
+          activeTable?.id
         );
         setSettleOpen(false);
         setOfflineOverlayTables((prev) =>
           prev.map((t) => (t.id === activeTable?.id ? { ...t, status: 'AVAILABLE' } : t))
         );
         setActionMsg(
-          `Saved offline (${sessionDetails.invoiceNumber || 'OFF-INV'}) — settlement will auto-sync when connection returns.`
+          navigator.locks
+            ? `Saved offline (${sessionDetails.invoiceNumber || 'OFF-INV'}) — settlement will sync after queued orders are verified.`
+            : 'Saved on this device. This browser cannot safely sync the settlement automatically; keep this browser profile and contact support to reconcile the table.'
         );
       } catch (error: any) {
         setActionMsg(error?.message || 'Could not save the offline settlement. Keep the table open and retry.');
@@ -458,13 +461,20 @@ export default function ManagerFloorPlan() {
         err?.message?.toLowerCase().includes('fetch') ||
         err?.message?.toLowerCase().includes('network');
       if (offline && Number(sessionDetails.previewTotals?.prepaidAmount || 0) === 0 && !settleRewardCode.trim()) {
+        try {
         await queueSettlementOffline(
           sessionDetails.id || undefined,
           settlePayload,
-          sessionDetails.localSessionId
+          sessionDetails.localSessionId,
+          activeTable?.id
         );
         setSettleOpen(false);
-        setActionMsg('Saved offline — settlement will auto-sync when connection returns.');
+        setActionMsg(navigator.locks
+          ? 'Saved offline — settlement will sync after queued orders are verified.'
+          : 'Saved on this device. This browser cannot safely sync the settlement automatically; keep this browser profile and contact support to reconcile the table.');
+        } catch (storageError: any) {
+          setActionMsg(storageError?.message || 'Could not save the offline settlement. Keep the table open and retry.');
+        }
       } else {
         setActionMsg(err.message || 'Settlement failed. Verify the payment before retrying.');
       }

@@ -16,6 +16,7 @@ import {
   getPendingOfflineCount,
   retryFailedSyncItem,
   syncPendingOrders,
+  settlementBlockMessage,
 } from './lib/offlineQueue';
 
 function DashboardShell({ children }: { children: React.ReactNode }) {
@@ -33,6 +34,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
   const [isOnline, setIsOnline] = useState(true);
   const [pendingCount, setPendingCount] = useState(0);
   const [failedCount, setFailedCount] = useState(0);
+  const [syncNotice, setSyncNotice] = useState('');
   const [failedModalOpen, setFailedModalOpen] = useState(false);
   const [failedItems, setFailedItems] = useState<FailedSyncItem[]>([]);
   const [tourForceOpen, setTourForceOpen] = useState(false);
@@ -84,15 +86,15 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
           await refreshMe().catch(() => {});
         }
       }
-      const res = await syncPendingOrders().catch(() => ({
-        synced: 0,
-        remaining: 0,
-        failedCount: 0,
-        authExpired: false,
-      }));
-      setPendingCount(res.remaining);
-      setFailedCount(res.failedCount);
-      setSessionExpired(res.authExpired);
+      try {
+        const res = await syncPendingOrders();
+        setPendingCount(res.remaining);
+        setFailedCount(res.failedCount);
+        setSessionExpired(res.authExpired);
+        setSyncNotice(settlementBlockMessage(res) || '');
+      } catch {
+        setSyncNotice('Offline work could not be checked. Keep the records on this device and retry.');
+      }
     };
 
     const onOnline = async () => {
@@ -457,6 +459,8 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
             </div>
           )}
 
+          {syncNotice && <div role="alert" className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900">{syncNotice}</div>}
+
           {sessionExpired && (
             <div className="mb-4 rounded-xl bg-red-50 border border-red-300 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-red-900">
@@ -616,6 +620,7 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                               const res = await retryFailedSyncItem(item.id);
                               setPendingCount(res.remaining);
                               setFailedCount(res.failedCount);
+                              setSyncNotice(settlementBlockMessage(res) || '');
                               setFailedItems(await getFailedSyncItems());
                             }}
                             className="px-3 py-1.5 rounded-lg bg-[#B02F00] text-white font-semibold"
@@ -624,6 +629,8 @@ function DashboardShell({ children }: { children: React.ReactNode }) {
                           </button>
                           <button
                             type="button"
+                            disabled={item.kind === 'COUNTER_ORDER' && item.payload?.orderType !== 'TAKEAWAY'}
+                            title={item.kind === 'COUNTER_ORDER' && item.payload?.orderType !== 'TAKEAWAY' ? 'Table orders must be retried or reconciled before settlement.' : undefined}
                             onClick={async () => {
                               if (item.id === undefined) return;
                               await dismissFailedSyncItem(item.id);

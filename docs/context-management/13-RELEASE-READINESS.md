@@ -30,6 +30,8 @@ Updated 2026-12-21 for draft PR #2 on `codex/v2-release-hardening`. The previous
 
 8. **Historical guest takeaway records:** older unpaid orders may carry the former default CONFIRMED status and lack inventory operations. New guest orders use PENDING and enqueue inventory atomically. Review affected legacy records and reconcile from evidence before rejection; do not mass-update statuses or stock. See `17-LEGACY-TAKEAWAY-RECONCILIATION.md`.
 
+9. **Offline coordination:** settlements wait for unresolved related orders within one browser profile. Other devices, browser profiles and direct online writes are not coordinated. Reconcile queued work before settling elsewhere; exercise multi-device operation before release. See `18-OFFLINE-ORDERING.md`.
+
 ## Release rule
 
 Do not label Foodmart production ready or accept real payments while any payment, recovery, CI, security or pilot gate above is open. No single test suite can guarantee zero future bugs. The intended release criterion is passing checks with a rollback and recovery procedure that has been rehearsed.
