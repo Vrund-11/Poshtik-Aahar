@@ -1,0 +1,67 @@
+name: Rust order transaction experiment
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "experiments/rust-order/**"
+      - ".github/workflows/rust-order.yml"
+      - "backend/src/modules/order/order.repository.ts"
+      - "backend/src/modules/inventory/inventory-operations.ts"
+      - "prisma/**"
+      - "package-lock.json"
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: foodmart_rust_order_candidate_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/foodmart_rust_order_candidate_ci
+      ALLOW_RUST_ORDER_CANDIDATE: "true"
+      NODE_ENV: test
+      USE_MEMORY_CACHE: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Generate client and migrate isolated database
+        run: |
+          ./node_modules/.bin/prisma generate --schema=prisma/schema.prisma
+          npm run build --workspace=packages/database
+          npm run build --workspace=packages/shared
+          ./node_modules/.bin/prisma migrate deploy --schema=prisma/schema.prisma
+      - name: Build Rust candidate
+        run: |
+          rustc --version
+          cargo build --release --manifest-path experiments/rust-order/Cargo.toml
+      - name: Verify parity and run exploratory comparison
+        shell: bash
+        run: |
+          experiments/rust-order/target/release/foodmart-order-candidate &
+          RUST_PID=$!
+          trap 'kill "$RUST_PID" 2>/dev/null || true' EXIT
+          timeout 180s node --import tsx experiments/rust-order/parity.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rust-order-comparison
+          path: |
+            order-comparison.json
+            experiments/rust-order/Cargo.lock
