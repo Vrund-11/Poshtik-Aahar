@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { db } from '@foodmart/database';
 import { PaymentService } from '../modules/payment/payment.service';
-import { TableService } from '../modules/table/table.service';
+import { tableRouter } from '../modules/table/table.controller';
 import { OrderRepository } from '../modules/order/order.repository';
 import { drainInventoryOperations } from '../modules/inventory/inventory-operations';
 import { getIstDayRange } from '../lib/dateIst';
@@ -48,7 +48,18 @@ test('simulated prepaid shift recovers stale inventory work and closes once', as
   assert.equal((await db.rawMaterial.findUniqueOrThrow({ where: { id: material.id } })).currentStock.toNumber(), 9);
   assert.equal(await drainInventoryOperations(), 0);
   assert.equal(await db.stockMovement.count({ where: { referenceId: intent.orderId } }), 1);
-  const settled = await TableService.confirmPayment(session.id, r.staff[0].id, { payments: [] }, 'OWNER');
+  const token = signAccessToken({ userId: r.staff[0].id, restaurantId: r.id, email: r.staff[0].email, role: 'OWNER' }, '2m');
+  const settle = (body?: string) => tableRouter.request('/' + session.id + '/confirm-payment', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + token, ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}) }, body,
+  });
+  for (const invalid of ['{', '{"payments":"cash"}', '{"payments":[{"method":"CASH","amount":-1}]}', '{"method":"UPI"}', 'null', ' ']) {
+    assert.equal((await settle(invalid)).status, 400, 'Invalid payload must not trigger default settlement');
+    assert.notEqual((await db.tableSession.findUniqueOrThrow({ where: { id: session.id } })).status, 'CLOSED');
+    assert.equal(await db.sessionPayment.count({ where: { sessionId: session.id } }), 0);
+  }
+  const response = await settle();
+  assert.equal(response.status, 200, await response.clone().text());
+  const settled: any = (await response.json()).data;
   assert.equal(Number(settled.grandTotal), 105);
   assert.equal((await db.table.findUniqueOrThrow({ where: { id: table.id } })).status, 'AVAILABLE');
   assert.equal(await db.billPayment.count({ where: { sessionId: session.id } }), 1);
@@ -56,7 +67,6 @@ test('simulated prepaid shift recovers stale inventory work and closes once', as
   const report = await (await import('../modules/table/table.repository')).TableRepository.getDailyZReport(r.id, startDate, endDate);
   assert.equal(report.totalRevenue, 105);
 
-  const token = signAccessToken({ userId: r.staff[0].id, restaurantId: r.id, email: r.staff[0].email, role: 'OWNER' }, '2m');
   const guestPhone = '9' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0');
   async function createTakeaway() {
     const res = await takeawayRouter.request('/', { method: 'POST', headers: { 'Content-Type': 'application/json' },

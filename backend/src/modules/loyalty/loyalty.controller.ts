@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { zValidator } from '@hono/zod-validator';
@@ -326,195 +327,66 @@ router.get('/staff-lookup', authMiddleware(), async (c) => {
   });
 });
 
-// DPDP Act Readiness: Export authenticated customer's personal data & order history
+// Customer self-service export. The response identifies its bounded history.
 router.get('/me/export', authMiddleware(), async (c) => {
   const user = c.get('user');
-  const customer = await db.customer.findUnique({
-    where: { id: user.userId },
+  if (user.role) return c.json({ success: false, message: 'Customer account required' }, 403);
+  const customer = await db.customer.findFirst({
+    where: { id: user.userId, isActive: true },
     select: {
-      id: true,
-      name: true,
-      phone: true,
-      email: true,
-      createdAt: true,
+      id: true, name: true, phone: true, email: true, createdAt: true,
       loyaltyAccount: { include: { transactions: { orderBy: { createdAt: 'desc' }, take: 100 } } },
       restaurantProfiles: true,
       rewardCodes: true,
+      orders: {
+        select: { id: true, restaurantId: true, invoiceNumber: true, type: true, totalAmount: true, createdAt: true },
+        orderBy: { createdAt: 'desc' },
+        take: 200,
+      },
     },
   });
-  if (!customer) {
-    return c.json({ success: false, message: 'Customer not found' }, 404);
-  }
+  if (!customer) return c.json({ success: false, message: 'Customer not found' }, 404);
   return c.json({
     success: true,
     data: {
       exportedAt: new Date().toISOString(),
-      notice: 'GST invoices are retained as mandated under Indian tax law.',
+      notice: 'Includes up to 100 recent loyalty transactions and 200 recent orders; this is not a complete data export.',
       customer,
     },
   });
 });
 
-// DPDP Act Readiness: Customer self-service data erasure/anonymization (preserves legal GST invoices)
+// Deactivate the profile and revoke refresh sessions; retained records are not erased here.
 router.delete('/me', authMiddleware(), async (c) => {
   const user = c.get('user');
-  const customer = await db.customer.findUnique({
-    where: { id: user.userId },
-    select: { id: true },
-  });
-  if (!customer) {
-    return c.json({ success: false, message: 'Customer not found' }, 404);
-  }
-
-  const anonSuffix = customer.id.slice(-8);
-  await db.$transaction(async (tx) => {
-    await tx.customerSession.deleteMany({ where: { customerId: customer.id } });
+  if (user.role) return c.json({ success: false, message: 'Customer account required' }, 403);
+  const deactivated = await db.$transaction(async (tx) => {
+    const result = await tx.customer.updateMany({
+      where: { id: user.userId, isActive: true },
+      data: {
+        name: 'Deleted Diner',
+        phone: `del_${randomUUID()}`,
+        email: null,
+        passwordHash: null,
+        isActive: false,
+      },
+    });
+    if (!result.count) return false;
+    await tx.customerSession.deleteMany({ where: { customerId: user.userId } });
     await tx.rewardCode.updateMany({
-      where: { customerId: customer.id, status: 'ACTIVE' },
+      where: { customerId: user.userId, status: 'ACTIVE' },
       data: { status: 'EXPIRED' },
     });
     await tx.tableSession.updateMany({
-      where: { customerId: customer.id },
+      where: { customerId: user.userId },
       data: { guestName: 'Deleted Diner', guestPhone: null },
     });
-    await tx.customer.update({
-      where: { id: customer.id },
-      data: {
-        name: 'Deleted Diner',
-        phone: `del_${anonSuffix}_${Date.now().toString().slice(-4)}`,
-        email: null,
-        passwordHash: null,
-        isActive: false,
-      },
-    });
+    return true;
   });
-
-  return c.json({
-    success: true,
-    message: 'Personal data anonymized and active sessions revoked. Statutory GST invoice totals remain archived per law.',
-  });
-});
-
-// DPDP Act Readiness: Customer Personal Data Export
-router.get('/me/export', authMiddleware(), async (c) => {
-  const user = c.get('user');
-  const [customer, account, profiles, rewardCodes, orders] = await Promise.all([
-    db.customer.findUnique({
-      where: { id: user.userId },
-      select: { id: true, name: true, phone: true, email: true, createdAt: true },
-    }),
-    db.loyaltyAccount.findUnique({
-      where: { customerId: user.userId },
-      include: { transactions: { orderBy: { createdAt: 'desc' }, take: 200 } },
-    }),
-    db.customerRestaurantProfile.findMany({
-      where: { customerId: user.userId },
-      include: { restaurant: { select: { name: true } } },
-    }),
-    db.rewardCode.findMany({
-      where: { customerId: user.userId },
-      orderBy: { createdAt: 'desc' },
-    }),
-    db.order.findMany({
-      where: { customerId: user.userId },
-      select: {
-        id: true,
-        restaurantId: true,
-        invoiceNumber: true,
-        type: true,
-        totalAmount: true,
-        createdAt: true,
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 200,
-    }),
-  ]);
-
-  if (!customer) {
-    return c.json({ success: false, message: 'Customer account not found' }, 404);
-  }
-
-  const restIds = Array.from(new Set(orders.map((o) => o.restaurantId)));
-  const restRows = restIds.length
-    ? await db.restaurant.findMany({
-        where: { id: { in: restIds } },
-        select: { id: true, name: true },
-      })
-    : [];
-  const restNameMap = new Map(restRows.map((r) => [r.id, r.name]));
-
-  return c.json({
-    success: true,
-    data: {
-      exportedAt: new Date().toISOString(),
-      customer,
-      loyaltyAccount: account
-        ? {
-            totalPoints: Number(account.totalPoints),
-            transactions: account.transactions.map((t) => ({ ...t, points: Number(t.points) })),
-          }
-        : null,
-      restaurantProfiles: profiles.map((p) => ({
-        restaurantName: p.restaurant.name,
-        visitsCount: p.visitsCount,
-        totalSpend: Number(p.totalSpend),
-        stampsCount: p.stampsCount,
-        lastVisitAt: p.lastVisitAt,
-      })),
-      rewardCodes: rewardCodes.map((r) => ({
-        code: r.code,
-        title: r.title,
-        status: r.status,
-        rewardType: r.rewardType,
-        rewardValue: Number(r.rewardValue),
-      })),
-      orders: orders.map((o) => ({
-        id: o.id,
-        restaurantName: restNameMap.get(o.restaurantId) || 'Restaurant',
-        invoiceNumber: o.invoiceNumber,
-        type: o.type,
-        totalAmount: Number(o.totalAmount),
-        createdAt: o.createdAt,
-      })),
-    },
-  });
-});
-
-// DPDP Act Readiness: Customer Erasure / Anonymization (preserves statutory GST tax records)
-router.delete('/me', authMiddleware(), async (c) => {
-  const user = c.get('user');
-  const customer = await db.customer.findUnique({ where: { id: user.userId } });
-  if (!customer) {
-    return c.json({ success: false, message: 'Customer account not found' }, 404);
-  }
-
-  const anonSuffix = customer.id.slice(-8);
-  await db.$transaction(async (tx) => {
-    await tx.customerSession.deleteMany({ where: { customerId: customer.id } });
-    await tx.tableSession.updateMany({
-      where: { customerId: customer.id },
-      data: { guestName: 'Deleted Diner', guestPhone: null },
-    });
-    await tx.customer.update({
-      where: { id: customer.id },
-      data: {
-        name: 'Deleted Diner',
-        phone: `del_${anonSuffix}_${Date.now().toString(36)}`,
-        email: null,
-        passwordHash: null,
-        isActive: false,
-      },
-    });
-  });
-
+  if (!deactivated) return c.json({ success: false, message: 'Customer not found' }, 404);
   clearRefreshTokenCookie(c, 'customerRefreshToken');
   clearAccessTokenCookie(c, 'foodmood_token');
-
-  return c.json({
-    success: true,
-    message:
-      'Your personal profile and login sessions have been anonymized and deleted. Statutory GST invoice totals remain retained as required by Indian tax law.',
-  });
+  return c.json({ success: true, message: 'Customer profile deactivated and refresh sessions revoked. Other records may be retained.' });
 });
 
 export const loyaltyRouter = router;

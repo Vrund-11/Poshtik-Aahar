@@ -894,8 +894,20 @@ export class TableService {
     },
     role?: string
   ) {
+    const session = await TableRepository.getSessionWithDetails(id);
+    if (!session) throw new Error('Session is not in a payable state');
+    const restaurantId = session.table.floor.branch.restaurantId;
+    // Authorize the requested session before looking up a replay key or returning bill data.
+    const staff = await TableService.assertStaffForRestaurant(
+      userId,
+      role,
+      restaurantId,
+      ['OWNER', 'MANAGER', 'CASHIER'],
+      'SETTLE'
+    );
     if (settleData?.clientIdempotencyKey) {
       const dup = await TableRepository.findSessionByIdempotencyKey(settleData.clientIdempotencyKey);
+      if (dup && dup.id !== id) throw new Error('Settlement key already used');
       if (dup && dup.status === 'CLOSED') {
         return {
           sessionId: dup.id,
@@ -908,20 +920,9 @@ export class TableService {
         };
       }
     }
-
-    const session = await TableRepository.getSessionWithDetails(id);
-    if (!session || !['ACTIVE', 'BILL_REQUESTED', 'PAYMENT_PENDING'].includes(session.status)) {
+    if (!['ACTIVE', 'BILL_REQUESTED', 'PAYMENT_PENDING'].includes(session.status)) {
       throw new Error('Session is not in a payable state');
     }
-
-    const restaurantId = session.table.floor.branch.restaurantId;
-    const staff = await TableService.assertStaffForRestaurant(
-      userId,
-      role,
-      restaurantId,
-      ['OWNER', 'MANAGER', 'CASHIER'],
-      'SETTLE'
-    );
 
     const activeOrders = await TableRepository.getActiveSessionOrders(id);
     const orders = activeOrders.filter(o => !o.gatewayOrderId);

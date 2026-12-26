@@ -372,14 +372,26 @@ router.post('/:id/confirm-payment', authMiddleware(), async (c) => {
   const user = c.get('user');
 
   let settleData: any = undefined;
+  let bodyText: string;
   try {
-    const raw = await c.req.json();
-    const parsed = settleSessionBillSchema.safeParse(raw);
-    if (parsed.success) {
-      settleData = parsed.data;
-    }
+    bodyText = await c.req.text();
   } catch {
-    // Allow empty body for quick 1-tap settle
+    return c.json({ success: false, message: 'Could not read settlement request' }, 400);
+  }
+  // Keep the legacy empty-body quick settlement; an explicit invalid body must never
+  // silently become a default settlement.
+  if (bodyText.length > 0) {
+    let raw: unknown;
+    try {
+      raw = JSON.parse(bodyText);
+    } catch {
+      return c.json({ success: false, message: 'Invalid settlement JSON' }, 400);
+    }
+    const parsed = settleSessionBillSchema.strict().safeParse(raw);
+    if (!parsed.success) {
+      return c.json({ success: false, message: 'Invalid settlement details' }, 400);
+    }
+    settleData = parsed.data;
   }
 
   try {

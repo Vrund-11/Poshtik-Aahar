@@ -51,7 +51,7 @@ jobs:
       - name: Build Rust candidate
         run: |
           rustc --version
-          cargo build --release --manifest-path experiments/rust-order/Cargo.toml
+          cargo build --locked --release --manifest-path experiments/rust-order/Cargo.toml
       - name: Verify parity and run exploratory comparison
         shell: bash
         run: |

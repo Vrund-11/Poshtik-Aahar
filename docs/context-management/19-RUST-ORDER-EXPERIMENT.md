@@ -1,0 +1,7 @@
+# Rust order transaction experiment
+
+GitHub Actions run 51971002509 passed the limited parity harness at commit 9fe0eaf. The prototype is an isolated fixed one-item QR repository transaction, not a production endpoint. Its checks include concurrent round and KOT allocation, inventory snapshot, duplicate key and foreign-key rollback, cancelled rounds, and rejection of a closed session. The complete raw report is in `experiments/rust-order/run-51971002509.json`.
+
+Four short rounds each used 80 requests at concurrency 8 on the same table. Node p50/p95/p99 (ms) and requests/second were: 51.44/69.49/70.04, 150.21; 47.53/55.20/56.79, 162.93; 45.44/49.39/56.67, 173.96; 45.47/50.85/54.22, 173.62. Rust: 22.03/25.25/27.40, 356.32; 21.72/24.69/25.42, 359.53; 21.65/25.62/27.98, 357.28; 21.04/23.30/26.82, 371.95. No request errors were reported.
+
+These figures are not a fair whole-language or production comparison: the Node handler shares a process with the load generator while Rust does not; the Rust candidate hardcodes the fixture and omits authorization, pricing, payment, service validation and event delivery. There is one synthetic workload, short runs, and no CPU or memory measurements. Full order variants, failure and concurrency behavior still require parity. Keep the production backend unchanged until an equivalent implementation and representative isolated load tests establish the benefit and preserve the business rules.
