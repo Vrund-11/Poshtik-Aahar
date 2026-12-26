@@ -78,7 +78,10 @@ async function main() {
       assert.equal(await db.order.count({where:{sessionId:f.sessionId}}),8);
       const ops=await db.inventoryOperation.findMany({where:{restaurantId:f.restaurantId}});
       assert.equal(ops.length,8);
-      assert.ok(ops.every(op=>op.operation==='DEDUCT' && JSON.stringify(op.payload)===JSON.stringify([{rawMaterialId:f.materialId,deltaQty:-2}])));
+      for (const op of ops) {
+        assert.equal(op.operation, 'DEDUCT');
+        assert.deepEqual(op.payload, [{rawMaterialId:f.materialId,deltaQty:-2}]);
+      }
       assert.equal(Number((await db.rawMaterial.findUniqueOrThrow({where:{id:f.materialId}})).currentStock),20);
       assert.equal((await db.table.findUniqueOrThrow({where:{id:f.tableId}})).status,'ORDER_PENDING');
       const order=await db.order.findFirstOrThrow({where:{sessionId:f.sessionId},include:{items:true}});
