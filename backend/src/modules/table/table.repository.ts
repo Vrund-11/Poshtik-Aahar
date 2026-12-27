@@ -75,15 +75,19 @@ export class TableRepository {
 
   static async upsertGuestCustomer(name: string, phone: string) {
     const cleanPhone = phone.replace(/\D/g, '').slice(-10);
-    return db.customer.upsert({
+    const customer = await db.customer.upsert({
       where: { phone: cleanPhone },
-      update: { name },
+      // Do not let an unverified phone number overwrite an existing profile.
+      update: {},
       create: {
         name,
         phone: cleanPhone,
         isActive: true,
       },
+      select: { id: true, phone: true },
     });
+    // Keep the provided display name private from the stored account profile.
+    return { ...customer, name };
   }
 
   static async createTableSession(data: {

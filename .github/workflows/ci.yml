@@ -127,6 +127,8 @@ jobs:
             "foodmart_loyalty_settlement_ci:backend/src/tests/loyalty-settlement-concurrency-api.ts:test"
             "foodmart_prepaid_identity_ci:backend/src/tests/prepaid-customer-identity-api.ts:development:true"
             "foodmart_reward_evaluation_ci:backend/src/tests/reward-evaluation-safety-api.ts:test"
+            "foodmart_guest_profile_ci:backend/src/tests/guest-profile-name-api.ts:test"
+            "foodmart_reward_reservation_core_ci:backend/src/tests/reward-reservation-core-api.ts:test"
             "foodmart_rust_order_contract_local:experiments/rust-order/contract.test.ts:test:false:false:true"
             "foodmart_tenancy_ci:backend/src/tests/inventory-tenancy-api.ts:test"
             "foodmart_table_reset_ci:backend/src/tests/table-reset-race-api.ts:test"

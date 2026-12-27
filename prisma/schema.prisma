@@ -205,6 +205,7 @@ model Customer {
   complaints         Complaint[]
   restaurantProfiles CustomerRestaurantProfile[]
   rewardCodes        RewardCode[]
+  rewardReservations RewardReservation[]
 }
 
 model CustomerSession {
@@ -514,6 +515,7 @@ model Order {
   items        OrderItem[]
   payment      Payment?
   paymentAttempt PaymentAttempt?
+  rewardReservation RewardReservation?
   refunds      PaymentRefund[]
 
   @@index([restaurantId, createdAt])
@@ -641,6 +643,27 @@ model LoyaltyTransaction {
   createdAt    DateTime      @default(now())
 
   account      LoyaltyAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+}
+
+// Durable holds are intentionally not auto-expired: an uncertain gateway
+// attempt may still capture after a timeout.
+model RewardReservation {
+  id           String   @id @default(cuid())
+  orderId      String   @unique
+  restaurantId String
+  customerId   String?
+  rewardCodeId String?
+  points       Decimal  @db.Decimal(10, 2) @default(0)
+  state        String   @default("HELD")
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+
+  order        Order       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  customer     Customer?   @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  rewardCode   RewardCode? @relation(fields: [rewardCodeId], references: [id], onDelete: Restrict)
+
+  @@index([customerId, state])
+  @@map("reward_reservations")
 }
 
 // ─────────────────────────────────────────────
@@ -1059,6 +1082,7 @@ model RewardCode {
 
   restaurant        Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
   customer          Customer   @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  reservations      RewardReservation[]
 
   @@index([restaurantId, customerId, status])
   @@map("reward_codes")
