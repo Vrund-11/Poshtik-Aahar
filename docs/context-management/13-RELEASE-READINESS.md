@@ -32,6 +32,10 @@ Updated 2026-12-21 for draft PR #2 on `codex/v2-release-hardening`. The previous
 
 9. **Offline coordination:** settlements wait for unresolved related orders within one browser profile. Other devices, browser profiles and direct online writes are not coordinated. Reconcile queued work before settling elsewhere; exercise multi-device operation before release. See `18-OFFLINE-ORDERING.md`.
 
+10. **Loyalty and settlement correctness:** settlement evaluates customer rewards before the session-closing transaction and completes loyalty afterwards, with completion errors suppressed. Deactivation and concurrent redemptions can race; existing session points may still affect settlement. Review takeaway and prepaid flows too. Define treatment of already-captured amounts and previously applied rewards; implement transactional locking and durable idempotent reconciliation as appropriate, then test concurrent redemption, deactivation, failures and retries on disposable databases. Do not adjust captured payment snapshots without evidence.
+
+11. **Stream authorization:** account checks when opening streams do not revoke already-open connections. Define and test cross-worker, fail-closed revocation and early-disconnect cleanup; do not rely on a best-effort Pub/Sub notification alone.
+
 ## Release rule
 
 Do not label Foodmart production ready or accept real payments while any payment, recovery, CI, security or pilot gate above is open. No single test suite can guarantee zero future bugs. The intended release criterion is passing checks with a rollback and recovery procedure that has been rehearsed.

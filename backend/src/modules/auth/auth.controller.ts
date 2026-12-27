@@ -766,7 +766,7 @@ router.post('/sse-ticket', authMiddleware(), async (c) => {
   }
 
   const ticket = crypto.randomBytes(32).toString('hex');
-  await redis.set(
+  await redis.issueOneShot(
     `sse_ticket:${ticket}`,
     JSON.stringify({
       userId: user.userId,
@@ -774,7 +774,6 @@ router.post('/sse-ticket', authMiddleware(), async (c) => {
       role: user.role,
       restaurantId: user.restaurantId,
     }),
-    'EX',
     60
   );
 

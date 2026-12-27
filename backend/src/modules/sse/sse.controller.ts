@@ -10,14 +10,46 @@ import { isActiveTokenSubject } from '../../middleware/auth';
 
 const router = new Hono();
 
+// Install the abort listener before the first await. Hono does not replay an
+// abort to listeners registered after the client has already disconnected.
+async function serveStream(
+  stream: { writeSSE: (message: { event?: string; data: string }) => Promise<void>; onAbort: (callback: () => void) => void },
+  connectionKey: string,
+  connected: Record<string, unknown>,
+) {
+  let resolveClosed!: () => void;
+  let closed = false;
+  let pingInterval: ReturnType<typeof setInterval> | undefined;
+  const closedPromise = new Promise<void>((resolve) => { resolveClosed = resolve; });
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    if (pingInterval) clearInterval(pingInterval);
+    removeConnection(connectionKey, stream);
+    resolveClosed();
+  };
+
+  stream.onAbort(cleanup);
+  addConnection(connectionKey, stream);
+  pingInterval = setInterval(() => {
+    stream.writeSSE({ event: 'PING', data: '{}' }).catch(cleanup);
+  }, 25000);
+
+  try {
+    await stream.writeSSE({ event: 'CONNECTED', data: JSON.stringify(connected) });
+    await closedPromise;
+  } finally {
+    cleanup();
+  }
+}
+
 // Helper to authenticate user from single-use SSE ticket, headers, HttpOnly cookies, or legacy query token
 async function authenticate(c: any, preferredCookie: 'staff_token' | 'foodmood_token' = 'staff_token'): Promise<TokenPayload | null> {
   const ticket = c.req.query('ticket') || '';
   if (ticket) {
     const key = `sse_ticket:${ticket}`;
-    const raw = await redis.get(key);
+    const raw = await redis.consumeOneShot(key);
     if (raw) {
-      await redis.del(key);
       let payload: TokenPayload;
       try {
         payload = JSON.parse(raw) as TokenPayload;
@@ -79,33 +111,9 @@ router.get('/table/:sessionId', async (c) => {
     return c.json({ success: false, message: 'Forbidden: You do not own this session stream' });
   }
 
-  return streamSSE(c, async (stream) => {
-    const connectionKey = `table:${sessionId}`;
-    addConnection(connectionKey, stream);
-
-    await stream.writeSSE({
-      event: 'CONNECTED',
-      data: JSON.stringify({ sessionId, status: session.status }),
-    });
-
-    await new Promise<void>((resolve) => {
-      const pingInterval = setInterval(async () => {
-        try {
-          await stream.writeSSE({ event: 'PING', data: '{}' });
-        } catch {
-          clearInterval(pingInterval);
-          removeConnection(connectionKey, stream);
-          resolve();
-        }
-      }, 25000);
-
-      stream.onAbort(() => {
-        clearInterval(pingInterval);
-        removeConnection(connectionKey, stream);
-        resolve();
-      });
-    });
-  });
+  return streamSSE(c, (stream) =>
+    serveStream(stream, `table:${sessionId}`, { sessionId, status: session.status })
+  );
 });
 
 // ─────────────────────────────────────────────
@@ -129,33 +137,9 @@ router.get('/restaurant/:restaurantId', async (c) => {
     return c.json({ success: false, message: 'Forbidden: Unauthorized staff stream access' });
   }
 
-  return streamSSE(c, async (stream) => {
-    const connectionKey = `restaurant:${restaurantId}`;
-    addConnection(connectionKey, stream);
-
-    await stream.writeSSE({
-      event: 'CONNECTED',
-      data: JSON.stringify({ restaurantId, role: staff.role }),
-    });
-
-    await new Promise<void>((resolve) => {
-      const pingInterval = setInterval(async () => {
-        try {
-          await stream.writeSSE({ event: 'PING', data: '{}' });
-        } catch {
-          clearInterval(pingInterval);
-          removeConnection(connectionKey, stream);
-          resolve();
-        }
-      }, 25000);
-
-      stream.onAbort(() => {
-        clearInterval(pingInterval);
-        removeConnection(connectionKey, stream);
-        resolve();
-      });
-    });
-  });
+  return streamSSE(c, (stream) =>
+    serveStream(stream, `restaurant:${restaurantId}`, { restaurantId, role: staff.role })
+  );
 });
 
 // ─────────────────────────────────────────────
@@ -188,33 +172,9 @@ router.get('/takeaway/:orderId', async (c) => {
     });
   }
 
-  return streamSSE(c, async (stream) => {
-    const connectionKey = `takeaway:${orderId}`;
-    addConnection(connectionKey, stream);
-
-    await stream.writeSSE({
-      event: 'CONNECTED',
-      data: JSON.stringify({ orderId, status: order.status, tokenNumber: order.tokenNumber }),
-    });
-
-    await new Promise<void>((resolve) => {
-      const pingInterval = setInterval(async () => {
-        try {
-          await stream.writeSSE({ event: 'PING', data: '{}' });
-        } catch {
-          clearInterval(pingInterval);
-          removeConnection(connectionKey, stream);
-          resolve();
-        }
-      }, 25000);
-
-      stream.onAbort(() => {
-        clearInterval(pingInterval);
-        removeConnection(connectionKey, stream);
-        resolve();
-      });
-    });
-  });
+  return streamSSE(c, (stream) =>
+    serveStream(stream, `takeaway:${orderId}`, { orderId, status: order.status, tokenNumber: order.tokenNumber })
+  );
 });
 
 export const sseRouter = router;

@@ -1,5 +1,7 @@
 # PostiKK Aaharr — Shared Agent Context (`chitchat-context.md`)
 
+> 2026-12-27: SSE early disconnect cleanup and atomic single-use ticket handling added with isolated PostgreSQL and memory/real Redis regression checks. Configured Redis outage now fails ticket operations closed. Existing stream revocation and non-atomic loyalty settlement/redemption remain release blockers; see handoff and release readiness ledger. Shared/backend/web builds and 37 units passed.
+
 > 2026-12-26: customer active-state checks added to required/optional JWT authentication, new SSE connections and loyalty-token consumers. Isolated PostgreSQL regressions passed for old credentials, guest access and DB failure. Existing SSE streams, early disconnect cleanup, check/use races and retention remain open; see active handoff. Production readiness not established.
 
 > 2026-12-22 continuation: settlement replay authorization and malformed-body regressions pass on disposable PostgreSQL; loyalty self-service duplicate routes consolidated with bounded export and profile deactivation regression. Customer access token revocation across other routes remains a security blocker. Rust fixed-fixture order prototype passed limited CI parity and exploratory timing in run 51971002509; not full business-logic parity or a production comparison. Backend/web builds and 37 unit tests pass; see active handoff and `19-RUST-ORDER-EXPERIMENT.md`.

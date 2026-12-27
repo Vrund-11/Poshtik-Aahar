@@ -38,7 +38,7 @@ test('deactivated customer tokens cannot authenticate required or optional route
   } });
   // A pre-issued ticket must be rechecked when it is consumed.
   const ticket = randomUUID();
-  await redis.set('sse_ticket:' + ticket, JSON.stringify({ userId: customer.id, email: customer.email }), 'EX', 60);
+  await redis.issueOneShot('sse_ticket:' + ticket, JSON.stringify({ userId: customer.id, email: customer.email }), 60);
 
   const app = new Hono();
   app.route('/loyalty', loyaltyRouter);

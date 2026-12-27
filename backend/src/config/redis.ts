@@ -30,6 +30,12 @@ class InMemoryTTLStore {
     return entry.value;
   }
 
+  consume(key: string): string | null {
+    const value = this.get(key);
+    this.store.delete(key);
+    return value;
+  }
+
   set(key: string, value: string, mode?: 'EX', ttlSeconds?: number): 'OK' {
     const expiresAt =
       mode === 'EX' && typeof ttlSeconds === 'number'
@@ -126,6 +132,30 @@ if (shouldUseRedis) {
 }
 
 export const redis = {
+  // Ticket issuance and consumption deliberately use the same configured store.
+  // Falling back mid-operation can revive a ticket after Redis reconnects.
+  async issueOneShot(key: string, value: string, ttlSeconds: number): Promise<'OK'> {
+    if (!Number.isSafeInteger(ttlSeconds) || ttlSeconds <= 0) {
+      throw new Error('One-shot ticket TTL must be a positive integer');
+    }
+    if (!shouldUseRedis) return memoryStore.set(key, value, 'EX', ttlSeconds);
+    if (!redisClient || !redisReady) throw new Error('One-shot ticket store unavailable');
+    return redisClient.set(key, value, 'EX', ttlSeconds);
+  },
+
+  async consumeOneShot(key: string): Promise<string | null> {
+    if (!shouldUseRedis) return memoryStore.consume(key);
+    if (!redisClient || !redisReady) throw new Error('One-shot ticket store unavailable');
+    // Lua works on Redis versions before GETDEL (6.2); execution is atomic.
+    const result = await redisClient.eval(
+      "local value = redis.call('GET', KEYS[1]); if value then redis.call('DEL', KEYS[1]); end; return value",
+      1,
+      key
+    );
+    if (result !== null && typeof result !== 'string') throw new Error('Invalid one-shot ticket response');
+    return result;
+  },
+
   async get(key: string): Promise<string | null> {
     if (redisClient && redisReady) {
       try {
