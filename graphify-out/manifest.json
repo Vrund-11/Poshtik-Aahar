@@ -564,8 +564,8 @@
     "hash": "56ea45aa9850b3c418d0ebdbccd1d5e3"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\backend\\src\\lib\\loyaltyEngine.ts": {
-    "mtime": 1798341609.7502751,
-    "hash": "a8fea150f51a40d16a6f7aacd0e86de7"
+    "mtime": 1798342906.6196003,
+    "hash": "41459ce810657417e399a0cce22d1f2d"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\backend\\src\\lib\\offerEngine.ts": {
     "mtime": 1796816550.5163534,
@@ -772,12 +772,12 @@
     "hash": "0bcf25e90c964237afd5658c2a52e2d2"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\backend\\src\\modules\\table\\table.repository.ts": {
-    "mtime": 1798341498.776722,
-    "hash": "48150a0e38dbed0e9a688892502cc48b"
+    "mtime": 1798342892.9429593,
+    "hash": "ba108a767173eff209c27b07e38fc8ed"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\backend\\src\\modules\\table\\table.service.ts": {
-    "mtime": 1798341510.86367,
-    "hash": "034202725d038280fc4da55c95fd7881"
+    "mtime": 1798342841.0938601,
+    "hash": "e27547f4dce506b8782a43a9c3469ff3"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\backend\\src\\modules\\takeaway\\takeaway.controller.ts": {
     "mtime": 1797958398.283795,
@@ -822,6 +822,10 @@
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\backend\\src\\tests\\loyalty-self-service-api.ts": {
     "mtime": 1798338886.3087585,
     "hash": "5b6fab3ac5254e7fdc7dfe3682c8644a"
+  },
+  "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\backend\\src\\tests\\loyalty-settlement-concurrency-api.ts": {
+    "mtime": 1798342937.9458992,
+    "hash": "b24f02d3de3f419fc1b064e250940758"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\backend\\src\\tests\\offer-settlement-count-api.ts": {
     "mtime": 1798341480.252586,
@@ -1204,8 +1208,8 @@
     "hash": "f263afe537612495113d6585c5248d8e"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\docs\\context-management\\13-RELEASE-READINESS.md": {
-    "mtime": 1798339815.8205009,
-    "hash": "102c0056c2ea631e8513305e4b3f7f4c"
+    "mtime": 1798343084.2550392,
+    "hash": "c65adfa661ec202236466690be6ee92e"
   },
   "C:\\Users\\vrund\\OneDrive\\Desktop\\foodmart\\docs\\context-management\\14-ORDER-TRANSACTION-BASELINE.md": {
     "mtime": 1797942289.1393416,

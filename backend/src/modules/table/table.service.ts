@@ -5,7 +5,7 @@ import { redis } from '../../config/redis';
 import { publish } from '../../lib/sse';
 import { computeGstTotals } from '../../lib/invoice';
 import { getIstDayRange } from '../../lib/dateIst';
-import { evaluateCheckoutRewards, completeOrderLoyaltyRewards, signLoyaltyToken } from '../../lib/loyaltyEngine';
+import { evaluateCheckoutRewards, signLoyaltyToken } from '../../lib/loyaltyEngine';
 
 export interface SessionAuthContext {
   userId?: string;
@@ -975,6 +975,9 @@ export class TableService {
         redeemPoints: effPoints,
       });
 
+      if (evalRes.discountCapped && (evalRes.appliedRewardCode || evalRes.pointsUsed > 0)) {
+        throw new Error('Reward exceeds the discount limit. Refresh the bill and adjust rewards.');
+      }
       autoDiscount = evalRes.discountAmount;
       appliedOfferId = evalRes.appliedOfferId;
       appliedRewardCodeId = evalRes.appliedRewardCode?.id || null;
@@ -1022,6 +1025,12 @@ export class TableService {
       appliedRewardLabel,
       appliedOfferId,
       loyaltyPointsUsed: pointsUsed,
+      loyalty: orders.length ? {
+        grandTotal: amountDue,
+        items: orders.flatMap(o => o.items.map(it => ({
+          menuItemId: it.menuItemId, quantity: it.quantity, name: it.name,
+        }))),
+      } : undefined,
       clientIdempotencyKey: settleData?.clientIdempotencyKey,
       payments,
     });
@@ -1042,18 +1051,7 @@ export class TableService {
       };
     }
 
-    const loyaltyResult = !orders.length ? { newlyUnlockedCodes: [] } : await completeOrderLoyaltyRewards({
-      restaurantId,
-      customerId: session.customerId,
-      grandTotal: amountDue,
-      items: orders.flatMap((o) =>
-        o.items.map((it) => ({ menuItemId: it.menuItemId, quantity: it.quantity, name: it.name }))
-      ),
-      appliedRewardCodeId,
-      // The offer count was committed atomically with session closure.
-      pointsUsed,
-      sessionId: id,
-    }).catch(() => ({ loyaltyToken: null, newlyUnlockedCodes: [] }));
+    const loyaltyResult = txRes.loyaltyResult ?? { loyaltyToken: null, newlyUnlockedCodes: [] };
 
     publish(`table:${id}`, 'PAYMENT_CONFIRMED', {
       sessionId: id,

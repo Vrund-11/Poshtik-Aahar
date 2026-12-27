@@ -1,5 +1,7 @@
 # PostiKK Aaharr — Shared Agent Context (`chitchat-context.md`)
 
+> 2026-12-27 loyalty continuation: transactional table loyalty completion and balance/code guards pass isolated concurrency, replay, deactivation, cap, disabled-config and injected failure rollback tests; pre-fix wallet race reproduced. Prepaid/takeaway reservations, stale pricing, cross-path races and captured-payment reconciliation remain open. Shared/backend/web builds and 37 units pass; see active handoff and release ledger.
+
 > 2026-12-27 continuation: customer SSE rechecks account on event/heartbeat and limits queued events; isolated regressions pass, with in-flight deactivation race and idle heartbeat delay remaining. Table offer count now commits once with settlement and passes concurrency/retry/tenant rollback tests; wallet/reward completion remains non-atomic. Shared/backend/web builds and 37 units pass. See active handoff and release ledger.
 
 > 2026-12-27: SSE early disconnect cleanup and atomic single-use ticket handling added with isolated PostgreSQL and memory/real Redis regression checks. Configured Redis outage now fails ticket operations closed. Existing stream revocation and non-atomic loyalty settlement/redemption remain release blockers; see handoff and release readiness ledger. Shared/backend/web builds and 37 units passed.

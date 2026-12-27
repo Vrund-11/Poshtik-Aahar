@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { db } from '@foodmart/database';
+import { db, Prisma } from '@foodmart/database';
 import { env } from '../config/env';
 import { evaluateActiveOffers } from './offerEngine';
 import { resolveCustomerTier } from '../modules/crm/crm.controller';
@@ -43,7 +43,7 @@ export function verifyLoyaltyToken(
   }
 }
 
-export async function generateUniqueRewardCode(): Promise<string> {
+export async function generateUniqueRewardCode(client: Prisma.TransactionClient | typeof db = db): Promise<string> {
   for (let attempt = 0; attempt < 15; attempt++) {
     const bytes = crypto.randomBytes(4);
     let suffix = '';
@@ -51,7 +51,7 @@ export async function generateUniqueRewardCode(): Promise<string> {
       suffix += SAFE_CODE_CHARS[bytes[i] % SAFE_CODE_CHARS.length];
     }
     const code = `FM-${suffix}`;
-    const existing = await db.rewardCode.findUnique({ where: { code }, select: { id: true } });
+    const existing = await client.rewardCode.findUnique({ where: { code }, select: { id: true } });
     if (!existing) return code;
   }
   return `FM-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
@@ -211,6 +211,7 @@ export async function evaluateCheckoutRewards(params: {
 
   return {
     discountAmount,
+    discountCapped: rawTotalDiscount > maxAllowed,
     appliedRewardCode: chosenCode,
     appliedOfferId: promoDiscount > 0 ? appliedOfferId : null,
     availableCodes,
@@ -221,8 +222,8 @@ export async function evaluateCheckoutRewards(params: {
 
 /**
  * Updates redeemed codes, visit and reward progress, and wallet points.
- * These writes are currently separate from settlement and are not atomic or
- * retry-safe; see the release-readiness ledger before enabling production use.
+ * A supplied transaction makes these writes part of the caller's transaction.
+ * Other callers still run separately and are not retry-safe; see the release ledger.
  */
 export async function completeOrderLoyaltyRewards(params: {
   restaurantId: string;
@@ -234,7 +235,9 @@ export async function completeOrderLoyaltyRewards(params: {
   pointsUsed?: number;
   orderId?: string | null;
   sessionId?: string | null;
+  tx?: Prisma.TransactionClient;
 }) {
+  const client = params.tx ?? db;
   const {
     restaurantId,
     customerId,
@@ -248,26 +251,26 @@ export async function completeOrderLoyaltyRewards(params: {
   } = params;
 
   if (appliedOfferId) {
-    await db.offer
+    await client.offer
       .update({
         where: { id: appliedOfferId },
         data: { ordersApplied: { increment: 1 } },
       })
-      .catch(() => {});
+      .catch((error) => { if (params.tx) throw error; });
   }
 
   if (appliedRewardCodeId) {
-    await db.rewardCode
-      .updateMany({
-        where: { id: appliedRewardCodeId, status: 'ACTIVE' },
-        data: {
-          status: 'REDEEMED',
-          redeemedOrderId: orderId || null,
-          redeemedSessionId: sessionId || null,
-          redeemedAt: new Date(),
-        },
-      })
-      .catch(() => {});
+    const redeemed = await client.rewardCode.updateMany({
+      where: params.tx
+        ? { id: appliedRewardCodeId, restaurantId, status: 'ACTIVE',
+            OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] }
+        : { id: appliedRewardCodeId, status: 'ACTIVE' },
+      data: {
+        status: 'REDEEMED', redeemedOrderId: orderId || null,
+        redeemedSessionId: sessionId || null, redeemedAt: new Date(),
+      },
+    }).catch((error) => { if (params.tx) throw error; return null; });
+    if (params.tx && redeemed?.count !== 1) throw new Error('Reward changed. Refresh the bill.');
   }
 
   if (!customerId) {
@@ -275,10 +278,10 @@ export async function completeOrderLoyaltyRewards(params: {
   }
 
   const [stampConfig, dishRules, loyaltyConfig, existingProfile] = await Promise.all([
-    db.stampCardConfig.findUnique({ where: { restaurantId } }),
-    db.dishRewardRule.findMany({ where: { restaurantId, isActive: true } }),
-    db.loyaltyConfig.findUnique({ where: { restaurantId } }),
-    db.customerRestaurantProfile.findUnique({
+    client.stampCardConfig.findUnique({ where: { restaurantId } }),
+    client.dishRewardRule.findMany({ where: { restaurantId, isActive: true } }),
+    client.loyaltyConfig.findUnique({ where: { restaurantId } }),
+    client.customerRestaurantProfile.findUnique({
       where: { restaurantId_customerId: { restaurantId, customerId } },
     }),
   ]);
@@ -327,7 +330,7 @@ export async function completeOrderLoyaltyRewards(params: {
     }
   }
 
-  await db.customerRestaurantProfile.upsert({
+  await client.customerRestaurantProfile.upsert({
     where: { restaurantId_customerId: { restaurantId, customerId } },
     update: {
       visitsCount: { increment: 1 },
@@ -348,8 +351,8 @@ export async function completeOrderLoyaltyRewards(params: {
 
   const createdCodes: any[] = [];
   for (const reward of newlyUnlocked) {
-    const code = await generateUniqueRewardCode();
-    const rc = await db.rewardCode.create({
+    const code = await generateUniqueRewardCode(client);
+    const rc = await client.rewardCode.create({
       data: {
         code,
         restaurantId,
@@ -375,18 +378,18 @@ export async function completeOrderLoyaltyRewards(params: {
   if (loyaltyConfig && loyaltyConfig.isActive) {
     const earned = Number(((grandTotal * Number(loyaltyConfig.pointsPerHundred)) / 100).toFixed(2));
     const netDelta = earned - Number(pointsUsed || 0);
-    let account = await db.loyaltyAccount.findUnique({ where: { customerId } });
+    let account = await client.loyaltyAccount.findUnique({ where: { customerId } });
     if (!account) {
-      account = await db.loyaltyAccount.create({ data: { customerId, totalPoints: 0 } });
+      account = await client.loyaltyAccount.create({ data: { customerId, totalPoints: 0 } });
     }
     if (netDelta !== 0) {
-      await db.loyaltyAccount.update({
+      await client.loyaltyAccount.update({
         where: { id: account.id },
         data: { totalPoints: { increment: netDelta } },
       });
     }
     if (earned > 0) {
-      await db.loyaltyTransaction.create({
+      await client.loyaltyTransaction.create({
         data: {
           accountId: account.id,
           restaurantId,
@@ -398,7 +401,7 @@ export async function completeOrderLoyaltyRewards(params: {
       });
     }
     if (pointsUsed > 0) {
-      await db.loyaltyTransaction.create({
+      await client.loyaltyTransaction.create({
         data: {
           accountId: account.id,
           restaurantId,

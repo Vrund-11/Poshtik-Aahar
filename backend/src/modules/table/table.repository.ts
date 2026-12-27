@@ -1,5 +1,6 @@
-import { db } from '@foodmart/database';
+import { db, Prisma } from '@foodmart/database';
 import { formatInvoiceNumber } from '../../lib/invoice';
+import { completeOrderLoyaltyRewards } from '../../lib/loyaltyEngine';
 
 export const refundSaleOrderSelect = {
   status: true, type: true, gatewayPaymentId: true, paymentStatus: true,
@@ -382,6 +383,7 @@ export class TableRepository {
     appliedRewardLabel?: string | null;
     appliedOfferId?: string | null;
     loyaltyPointsUsed?: number;
+    loyalty?: { grandTotal: number; items: Array<{ menuItemId: string; quantity: number; name?: string }> };
     clientIdempotencyKey?: string;
     payments: Array<{ amount: number; method: 'CASH' | 'UPI' | 'CARD'; reference?: string }>;
   }) {
@@ -405,6 +407,26 @@ export class TableRepository {
     } = params;
 
     return db.$transaction(async (tx) => {
+      // Customer first: deactivation takes this lock before updating table sessions.
+      if (params.loyalty && customerId) {
+        const customers = await tx.$queryRaw<Array<{ isActive: boolean }>>`
+          SELECT "isActive" FROM "Customer" WHERE id = ${customerId} FOR UPDATE`;
+        if (!customers[0]?.isActive) {
+          // A competing request may have closed this exact session before deactivation.
+          // Preserve its authorized idempotent replay without reopening the bill.
+          if (clientIdempotencyKey) {
+            const replay = await tx.tableSession.findFirst({
+              where: { id: sessionId, tableId, status: 'CLOSED', clientIdempotencyKey },
+              select: { invoiceNumber: true, billToken: true, grandTotal: true },
+            });
+            if (replay?.invoiceNumber) {
+              return { alreadyClosed: true, invoiceNumber: replay.invoiceNumber,
+                billToken: replay.billToken, grandTotal: Number(replay.grandTotal || 0) };
+            }
+          }
+          throw new Error('Customer changed. Refresh the bill.');
+        }
+      }
       // Capture and checkout creation take these same locks before touching order rows.
       await tx.$queryRaw`SELECT id FROM "Table" WHERE id = ${tableId} FOR UPDATE`;
       // Atomic conditional claim prevents concurrent cashier double-clicks from bumping invoiceSeq twice
@@ -428,6 +450,26 @@ export class TableRepository {
           billToken: existing.billToken,
           grandTotal: Number(existing.grandTotal || 0),
         };
+      }
+
+      if (params.loyalty) {
+        const currentSession = await tx.tableSession.findUniqueOrThrow({
+          where: { id: sessionId }, select: { customerId: true },
+        });
+        if (currentSession.customerId !== (customerId ?? null)) {
+          throw new Error('Customer changed. Refresh the bill.');
+        }
+        if ((loyaltyPointsUsed ?? 0) > 0) {
+          if (!customerId) throw new Error('Customer changed. Refresh the bill.');
+          const configs = await tx.$queryRaw<Array<{ isActive: boolean }>>`
+            SELECT "isActive" FROM "LoyaltyConfig" WHERE "restaurantId" = ${restaurantId} FOR SHARE`;
+          if (!configs[0]?.isActive) throw new Error('Loyalty configuration changed. Refresh the bill.');
+          const wallets = await tx.$queryRaw<Array<{ totalPoints: Prisma.Decimal }>>`
+            SELECT "totalPoints" FROM "LoyaltyAccount" WHERE "customerId" = ${customerId} FOR UPDATE`;
+          if (!wallets[0] || Number(wallets[0].totalPoints) < Number(loyaltyPointsUsed)) {
+            throw new Error('Loyalty balance changed. Refresh the bill.');
+          }
+        }
       }
 
       // Lock and verify the exact priced set. A new draft, changed capture or void
@@ -512,9 +554,16 @@ export class TableRepository {
         if (counted.count !== 1) throw new Error('Offer changed. Refresh the bill.');
       }
 
-      // The service awards loyalty only on the outstanding rounds; gateway
-      // captures have already earned rewards and must not earn a second time.
-      return { alreadyClosed: false, invoiceNumber, billToken: closedSession.billToken, grandTotal };
+      // Complete outstanding-round loyalty in the same transaction as the close;
+      // already captured gateway rounds have their own immutable payment snapshots.
+      const loyaltyResult = params.loyalty
+        ? await completeOrderLoyaltyRewards({
+            restaurantId, customerId, grandTotal: params.loyalty.grandTotal,
+            items: params.loyalty.items, appliedRewardCodeId,
+            pointsUsed: loyaltyPointsUsed, sessionId, tx,
+          })
+        : { loyaltyToken: null, newlyUnlockedCodes: [] };
+      return { alreadyClosed: false, invoiceNumber, billToken: closedSession.billToken, grandTotal, loyaltyResult };
     });
   }
 

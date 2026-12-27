@@ -124,6 +124,7 @@ jobs:
             "foodmart_sse_revocation_ci:backend/src/tests/sse-customer-revocation-api.ts:test"
             "foodmart_offer_settlement_ci:backend/src/tests/offer-settlement-count-api.ts:test"
             "foodmart_table_offer_ci:backend/src/tests/table-offer-accounting-api.ts:test"
+            "foodmart_loyalty_settlement_ci:backend/src/tests/loyalty-settlement-concurrency-api.ts:test"
             "foodmart_rust_order_contract_local:experiments/rust-order/contract.test.ts:test:false:false:true"
             "foodmart_tenancy_ci:backend/src/tests/inventory-tenancy-api.ts:test"
             "foodmart_table_reset_ci:backend/src/tests/table-reset-race-api.ts:test"
