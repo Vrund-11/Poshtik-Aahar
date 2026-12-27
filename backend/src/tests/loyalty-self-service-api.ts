@@ -48,8 +48,8 @@ test('customer self-service scopes exports and deactivates profile and sessions'
     assert.equal(await db.customerSession.count({ where: { customerId: customer.id } }), 0);
     assert.equal((await db.rewardCode.findUniqueOrThrow({ where: { id: reward.id } })).status, 'EXPIRED');
     assert.equal(Number((await db.order.findUniqueOrThrow({ where: { id: order.id } })).totalAmount), 10);
-    assert.equal((await req('/me/export', 'GET', token)).status, 404);
-    assert.equal((await req('/me', 'DELETE', token)).status, 404);
+    assert.equal((await req('/me/export', 'GET', token)).status, 401);
+    assert.equal((await req('/me', 'DELETE', token)).status, 401);
     assert.equal((await db.customer.findUniqueOrThrow({ where: { id: other.id } })).isActive, true);
   } finally {
     await db.$disconnect();

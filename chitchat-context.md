@@ -1,5 +1,7 @@
 # PostiKK Aaharr — Shared Agent Context (`chitchat-context.md`)
 
+> 2026-12-26: customer active-state checks added to required/optional JWT authentication, new SSE connections and loyalty-token consumers. Isolated PostgreSQL regressions passed for old credentials, guest access and DB failure. Existing SSE streams, early disconnect cleanup, check/use races and retention remain open; see active handoff. Production readiness not established.
+
 > 2026-12-22 continuation: settlement replay authorization and malformed-body regressions pass on disposable PostgreSQL; loyalty self-service duplicate routes consolidated with bounded export and profile deactivation regression. Customer access token revocation across other routes remains a security blocker. Rust fixed-fixture order prototype passed limited CI parity and exploratory timing in run 51971002509; not full business-logic parity or a production comparison. Backend/web builds and 37 unit tests pass; see active handoff and `19-RUST-ORDER-EXPERIMENT.md`.
 
 > 2026-12-21 payment review/recovery continuation: added review event migration, distinct capture observations, owner-only provider recheck and history UI; no settlement/refund mutation. Three isolated PostgreSQL regressions, 37 units, backend/web builds and schema diff passed; disposable databases removed. Portable backup checksum and Linux restore drill are in CI with matching PostgreSQL 16 client/server; check the latest PR run. Provider-verified resolution/refunds, Razorpay test account, off-host recovery and pilot remain open.

@@ -12,6 +12,17 @@ import { clearAccessTokenCookie, clearRefreshTokenCookie } from '../../lib/cooki
 
 const router = new Hono();
 
+// A signed loyalty token can outlive account deactivation. Never use it to
+// disclose a profile or apply that customer's wallet once the account is inactive.
+async function activeCustomerId(customerId: string | null | undefined): Promise<string | null> {
+  if (!customerId) return null;
+  const customer = await db.customer.findUnique({
+    where: { id: customerId },
+    select: { isActive: true },
+  });
+  return customer?.isActive ? customerId : null;
+}
+
 router.get('/balance', authMiddleware(), async (c) => {
   const user = c.get('user');
 
@@ -93,8 +104,9 @@ router.get('/public-rewards', rateLimit({ keyPrefix: 'loy_pub', windowSec: 60, m
   const user = c.get('optionalUser') || c.get('user');
 
   const parsedToken = verifyLoyaltyToken(loyaltyToken);
-  const customerId =
-    user?.userId || (parsedToken && parsedToken.restaurantId === restaurantId ? parsedToken.customerId : null);
+  const customerId = await activeCustomerId(
+    user?.userId || (parsedToken && parsedToken.restaurantId === restaurantId ? parsedToken.customerId : null)
+  );
 
   if (!restaurantId || !customerId) {
     return c.json({ success: true, data: { recognized: false, rewardCodes: [], dishProgress: [], pointsBalance: 0 } });
@@ -174,8 +186,9 @@ router.post(
     const body = c.req.valid('json');
     const user = c.get('optionalUser') || c.get('user');
     const parsedToken = verifyLoyaltyToken(body.loyaltyToken);
-    const customerId =
-      user?.userId || (parsedToken && parsedToken.restaurantId === body.restaurantId ? parsedToken.customerId : null);
+    const customerId = await activeCustomerId(
+      user?.userId || (parsedToken && parsedToken.restaurantId === body.restaurantId ? parsedToken.customerId : null)
+    );
 
     const evalRes = await evaluateCheckoutRewards({
       restaurantId: body.restaurantId,
@@ -237,10 +250,11 @@ router.post(
     const subtotal = session.orders.reduce((s, o) => s + Number(o.subtotal), 0);
 
     const parsedToken = verifyLoyaltyToken(body.loyaltyToken);
-    const custId =
+    const custId = await activeCustomerId(
       parsedToken && parsedToken.restaurantId === restaurantId && parsedToken.customerId === session.customerId
         ? parsedToken.customerId
-        : null;
+        : null
+    );
 
     const evalRes = await evaluateCheckoutRewards({
       restaurantId,

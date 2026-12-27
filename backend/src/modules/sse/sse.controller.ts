@@ -6,6 +6,7 @@ import { verifyAccessToken, TokenPayload } from '../../lib/jwt';
 import { addConnection, removeConnection } from '../../lib/sse';
 import { verifyOrderAccessKey } from '../../lib/orderAccess';
 import { redis } from '../../config/redis';
+import { isActiveTokenSubject } from '../../middleware/auth';
 
 const router = new Hono();
 
@@ -17,11 +18,13 @@ async function authenticate(c: any, preferredCookie: 'staff_token' | 'foodmood_t
     const raw = await redis.get(key);
     if (raw) {
       await redis.del(key);
+      let payload: TokenPayload;
       try {
-        return JSON.parse(raw) as TokenPayload;
+        payload = JSON.parse(raw) as TokenPayload;
       } catch {
         return null;
       }
+      return payload && await isActiveTokenSubject(payload) ? payload : null;
     }
     return null;
   }
@@ -42,11 +45,13 @@ async function authenticate(c: any, preferredCookie: 'staff_token' | 'foodmood_t
 
   if (!token) return null;
 
+  let payload: TokenPayload;
   try {
-    return verifyAccessToken(token);
+    payload = verifyAccessToken(token);
   } catch {
     return null;
   }
+  return await isActiveTokenSubject(payload) ? payload : null;
 }
 
 // ─────────────────────────────────────────────

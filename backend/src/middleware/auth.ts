@@ -1,6 +1,7 @@
 import { Context, MiddlewareHandler } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { verifyAccessToken, TokenPayload } from '../lib/jwt';
+import { db } from '@foodmart/database';
 
 declare module 'hono' {
   interface ContextVariableMap {
@@ -41,37 +42,45 @@ export function extractAccessTokenFromContext(c: Context): string | null {
   return null;
 }
 
+// Customer JWTs have no staff role. Check current state on every request:
+// revoking refresh sessions alone does not invalidate an existing access token.
+export async function isActiveTokenSubject(payload: TokenPayload): Promise<boolean> {
+  if (payload.role) return true;
+  if (typeof payload.userId !== 'string' || !payload.userId) return false;
+  const customer = await db.customer.findUnique({
+    where: { id: payload.userId },
+    select: { isActive: true },
+  });
+  return customer?.isActive === true;
+}
+
+function decodeAccessToken(token: string): TokenPayload | null {
+  try {
+    return verifyAccessToken(token);
+  } catch {
+    return null;
+  }
+}
+
 export const authMiddleware = (): MiddlewareHandler => {
   return async (c, next) => {
     const token = extractAccessTokenFromContext(c);
-
-    if (!token) {
-      c.status(401);
-      return c.json({ success: false, message: 'Unauthorized: Missing or invalid token' });
+    const payload = token ? decodeAccessToken(token) : null;
+    if (!payload || !(await isActiveTokenSubject(payload))) {
+      return c.json({ success: false, message: 'Unauthorized: Missing, invalid, or inactive token' }, 401);
     }
-
-    try {
-      const payload = verifyAccessToken(token);
-      c.set('user', payload);
-      await next();
-    } catch {
-      c.status(401);
-      return c.json({ success: false, message: 'Unauthorized: Token is invalid or expired' });
-    }
+    c.set('user', payload);
+    await next();
   };
 };
 
 export const optionalAuthMiddleware = (): MiddlewareHandler => {
   return async (c, next) => {
     const token = extractAccessTokenFromContext(c);
-    if (token) {
-      try {
-        const payload = verifyAccessToken(token);
-        c.set('user', payload);
-        c.set('optionalUser', payload);
-      } catch {
-        c.set('optionalUser', null);
-      }
+    const payload = token ? decodeAccessToken(token) : null;
+    if (payload && await isActiveTokenSubject(payload)) {
+      c.set('user', payload);
+      c.set('optionalUser', payload);
     } else {
       c.set('optionalUser', null);
     }
