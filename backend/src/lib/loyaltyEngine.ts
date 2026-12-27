@@ -220,8 +220,9 @@ export async function evaluateCheckoutRewards(params: {
 }
 
 /**
- * Atomically marks any redeemed RewardCode, updates visits/stamps/dish punches,
- * unlocks new FM-XXXX RewardCodes if thresholds crossed, and awards wallet points.
+ * Updates redeemed codes, visit and reward progress, and wallet points.
+ * These writes are currently separate from settlement and are not atomic or
+ * retry-safe; see the release-readiness ledger before enabling production use.
  */
 export async function completeOrderLoyaltyRewards(params: {
   restaurantId: string;

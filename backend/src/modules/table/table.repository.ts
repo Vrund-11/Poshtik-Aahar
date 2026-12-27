@@ -380,6 +380,7 @@ export class TableRepository {
     grandTotal: number;
     appliedRewardCodeId?: string | null;
     appliedRewardLabel?: string | null;
+    appliedOfferId?: string | null;
     loyaltyPointsUsed?: number;
     clientIdempotencyKey?: string;
     payments: Array<{ amount: number; method: 'CASH' | 'UPI' | 'CARD'; reference?: string }>;
@@ -499,6 +500,16 @@ export class TableRepository {
             confirmedBy: staffId,
           })),
         });
+      }
+
+      // Count an applied offer in the same transaction as the first successful close.
+      // A replay exits above; a missing or foreign offer rolls the settlement back.
+      if (params.appliedOfferId) {
+        const counted = await tx.offer.updateMany({
+          where: { id: params.appliedOfferId, restaurantId },
+          data: { ordersApplied: { increment: 1 } },
+        });
+        if (counted.count !== 1) throw new Error('Offer changed. Refresh the bill.');
       }
 
       // The service awards loyalty only on the outstanding rounds; gateway

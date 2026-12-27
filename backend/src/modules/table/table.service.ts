@@ -1020,6 +1020,7 @@ export class TableService {
       grandTotal,
       appliedRewardCodeId,
       appliedRewardLabel,
+      appliedOfferId,
       loyaltyPointsUsed: pointsUsed,
       clientIdempotencyKey: settleData?.clientIdempotencyKey,
       payments,
@@ -1049,19 +1050,10 @@ export class TableService {
         o.items.map((it) => ({ menuItemId: it.menuItemId, quantity: it.quantity, name: it.name }))
       ),
       appliedRewardCodeId,
-      appliedOfferId,
+      // The offer count was committed atomically with session closure.
       pointsUsed,
       sessionId: id,
     }).catch(() => ({ loyaltyToken: null, newlyUnlockedCodes: [] }));
-
-    if (appliedOfferId) {
-      await db.offer
-        .update({
-          where: { id: appliedOfferId },
-          data: { ordersApplied: { increment: 1 } },
-        })
-        .catch(() => {});
-    }
 
     publish(`table:${id}`, 'PAYMENT_CONFIRMED', {
       sessionId: id,

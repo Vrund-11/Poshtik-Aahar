@@ -1,5 +1,7 @@
 # PostiKK Aaharr — Shared Agent Context (`chitchat-context.md`)
 
+> 2026-12-27 continuation: customer SSE rechecks account on event/heartbeat and limits queued events; isolated regressions pass, with in-flight deactivation race and idle heartbeat delay remaining. Table offer count now commits once with settlement and passes concurrency/retry/tenant rollback tests; wallet/reward completion remains non-atomic. Shared/backend/web builds and 37 units pass. See active handoff and release ledger.
+
 > 2026-12-27: SSE early disconnect cleanup and atomic single-use ticket handling added with isolated PostgreSQL and memory/real Redis regression checks. Configured Redis outage now fails ticket operations closed. Existing stream revocation and non-atomic loyalty settlement/redemption remain release blockers; see handoff and release readiness ledger. Shared/backend/web builds and 37 units passed.
 
 > 2026-12-26: customer active-state checks added to required/optional JWT authentication, new SSE connections and loyalty-token consumers. Isolated PostgreSQL regressions passed for old credentials, guest access and DB failure. Existing SSE streams, early disconnect cleanup, check/use races and retention remain open; see active handoff. Production readiness not established.

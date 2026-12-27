@@ -13,9 +13,10 @@ const router = new Hono();
 // Install the abort listener before the first await. Hono does not replay an
 // abort to listeners registered after the client has already disconnected.
 async function serveStream(
-  stream: { writeSSE: (message: { event?: string; data: string }) => Promise<void>; onAbort: (callback: () => void) => void },
+  stream: { writeSSE: (message: { event?: string; data: string }) => Promise<void>; onAbort: (callback: () => void) => void; abort: () => void },
   connectionKey: string,
   connected: Record<string, unknown>,
+  customerId?: string,
 ) {
   let resolveClosed!: () => void;
   let closed = false;
@@ -25,18 +26,53 @@ async function serveStream(
     if (closed) return;
     closed = true;
     if (pingInterval) clearInterval(pingInterval);
-    removeConnection(connectionKey, stream);
+    removeConnection(connectionKey, guardedStream);
+    // Also release a writer blocked on a disconnected or stalled reader.
+    stream.abort();
     resolveClosed();
   };
 
+  // Revalidate before every event, including pub/sub delivery and heartbeats.
+  // Independent guest/order keys do not depend on a customer account.
+  // An already-running check may race a concurrent deactivation commit.
+  let pending = Promise.resolve();
+  let queued = 0;
+  const maxQueuedEvents = 64;
+  const guardedStream = {
+    writeSSE(message: { event?: string; data: string; id?: string; retry?: number }): Promise<void> {
+      if (closed) return Promise.resolve();
+      // A slow reader must not accumulate an unbounded promise/event queue.
+      if (queued >= maxQueuedEvents) {
+        cleanup();
+        return Promise.resolve();
+      }
+      queued++;
+      const write = pending.then(async () => {
+        if (closed) return;
+        try {
+          if (customerId && !(await isActiveTokenSubject({ userId: customerId, email: '' }))) {
+            cleanup();
+            return;
+          }
+          if (!closed) await stream.writeSSE(message);
+        } catch {
+          // Fail closed on a database or write failure.
+          cleanup();
+        }
+      }).finally(() => { queued--; });
+      pending = write;
+      return write;
+    },
+  };
+
   stream.onAbort(cleanup);
-  addConnection(connectionKey, stream);
+  addConnection(connectionKey, guardedStream);
   pingInterval = setInterval(() => {
-    stream.writeSSE({ event: 'PING', data: '{}' }).catch(cleanup);
+    void guardedStream.writeSSE({ event: 'PING', data: '{}' });
   }, 25000);
 
   try {
-    await stream.writeSSE({ event: 'CONNECTED', data: JSON.stringify(connected) });
+    await guardedStream.writeSSE({ event: 'CONNECTED', data: JSON.stringify(connected) });
     await closedPromise;
   } finally {
     cleanup();
@@ -112,7 +148,7 @@ router.get('/table/:sessionId', async (c) => {
   }
 
   return streamSSE(c, (stream) =>
-    serveStream(stream, `table:${sessionId}`, { sessionId, status: session.status })
+    serveStream(stream, `table:${sessionId}`, { sessionId, status: session.status }, !authorizedByGuest && payload && !payload.role ? payload.userId : undefined)
   );
 });
 
@@ -173,7 +209,7 @@ router.get('/takeaway/:orderId', async (c) => {
   }
 
   return streamSSE(c, (stream) =>
-    serveStream(stream, `takeaway:${orderId}`, { orderId, status: order.status, tokenNumber: order.tokenNumber })
+    serveStream(stream, `takeaway:${orderId}`, { orderId, status: order.status, tokenNumber: order.tokenNumber }, !authorizedByKey && payload && !payload.role ? payload.userId : undefined)
   );
 });
 
