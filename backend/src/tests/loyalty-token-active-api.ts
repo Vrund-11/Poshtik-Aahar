@@ -22,6 +22,7 @@ test('deactivated customer loyalty tokens cannot reveal or redeem the wallet', a
     },
     include: { branches: { include: { floors: { include: { tables: true } } } } },
   });
+  await db.loyaltyConfig.create({ data: { restaurantId: restaurant.id, isActive: true } });
   const customer = await db.customer.create({ data: { name: 'Diner', phone: randomUUID() } });
   await db.loyaltyAccount.create({ data: { customerId: customer.id, totalPoints: 100 } });
   const table = restaurant.branches[0].floors[0].tables[0];

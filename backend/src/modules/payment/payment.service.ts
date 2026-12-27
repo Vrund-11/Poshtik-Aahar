@@ -107,7 +107,9 @@ export class PaymentService {
       sessionId = session.id;
       tableId = session.tableId;
       orderType = 'DINE_IN';
-      customerId = session.customerId || customerId;
+      // An authenticated order belongs to the principal whose wallet is priced.
+      // A guest token may grant session access without transferring account identity.
+      customerId = auth.userId || session.customerId || null;
     }
 
     if (!restaurantId) {
@@ -181,7 +183,9 @@ export class PaymentService {
       throw new Error('Restaurant test checkout is unavailable');
     }
 
-    if (body.guestPhone) {
+    // A contact phone is not proof of another account. Keep authenticated
+    // checkout ownership bound to the same user whose wallet is evaluated.
+    if (body.guestPhone && !auth.userId) {
       const cust = await OrderRepository.upsertGuestCustomer(body.guestName || 'Guest', body.guestPhone);
       customerId = cust.id;
       if (sessionId) {

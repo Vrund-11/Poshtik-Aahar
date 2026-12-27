@@ -34,6 +34,8 @@ Updated 2026-12-21 for draft PR #2 on `codex/v2-release-hardening`. The previous
 
 10. **Loyalty and settlement correctness:** outstanding table-round completion is now atomic with close and tests cover wallet/code contention, deactivation, replay and rollback. Evaluation still precedes the transaction, so offer, tier and pricing settings may change before close. Takeaway and prepaid price rewards before capture or delivery and complete later outside this locking discipline; cross-path double spending, failed completion, disabled-config points and the 50% discount cap remain open. Define reservation, release and durable reconciliation across those flows, preserve captured snapshots, and test failure and concurrency before release.
 
+12. **Guest identity:** anonymous phone-based guest upsert can update an existing customer name and link that profile to a session without identity proof. Correct this with explicit guest identity handling and test existing accounts before release.
+
 11. **Stream authorization:** customer streams recheck active status before each event and heartbeat, fail closed on DB failure, and cap queued events. This reduces exposure, but an in-flight check/write can race deactivation and an idle stream closes only at a subsequent heartbeat. Measure database load and latency, test cross-worker behavior and reconnect/reconciliation after queue overflow, and define the required revocation guarantee.
 
 ## Release rule

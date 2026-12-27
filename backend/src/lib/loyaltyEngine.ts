@@ -3,6 +3,7 @@ import { db, Prisma } from '@foodmart/database';
 import { env } from '../config/env';
 import { evaluateActiveOffers } from './offerEngine';
 import { resolveCustomerTier } from '../modules/crm/crm.controller';
+import { RewardEvaluationError } from './rewardEvaluationError';
 
 const SAFE_CODE_CHARS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
@@ -193,6 +194,15 @@ export async function evaluateCheckoutRewards(params: {
   // 3. Optional capped points wallet (<= 20% of subtotal)
   const maxPointsInr = Number((subtotal * 0.2).toFixed(2));
   const walletPts = Number(customerAccount?.totalPoints || 0);
+  if (customerId && walletPts > 0 && redeemPoints > 0) {
+    const loyaltyConfig = await db.loyaltyConfig.findUnique({
+      where: { restaurantId },
+      select: { isActive: true },
+    });
+    if (!loyaltyConfig?.isActive) {
+      throw new RewardEvaluationError('Loyalty points are unavailable for this restaurant.');
+    }
+  }
   const pointsUsed = Math.max(
     0,
     Math.min(Number(redeemPoints || 0), walletPts, maxPointsInr)
@@ -202,6 +212,11 @@ export async function evaluateCheckoutRewards(params: {
   const rawTotalDiscount = promoDiscount + codeDiscount + pointsUsed;
   const maxAllowed = Number((subtotal * 0.5).toFixed(2));
   const discountAmount = Number(Math.min(rawTotalDiscount, maxAllowed).toFixed(2));
+  // Compare whole paise to avoid floating-point rounding creating false conflicts.
+  const discountCapped = Math.round(rawTotalDiscount * 100) > Math.round(maxAllowed * 100);
+  if (discountCapped && (chosenCode || pointsUsed > 0)) {
+    throw new RewardEvaluationError('Reward exceeds the discount limit. Adjust rewards and try again.');
+  }
 
   const labelParts = [
     chosenCode ? `${chosenCode.title} (${chosenCode.code})` : null,
@@ -211,7 +226,7 @@ export async function evaluateCheckoutRewards(params: {
 
   return {
     discountAmount,
-    discountCapped: rawTotalDiscount > maxAllowed,
+    discountCapped,
     appliedRewardCode: chosenCode,
     appliedOfferId: promoDiscount > 0 ? appliedOfferId : null,
     availableCodes,
