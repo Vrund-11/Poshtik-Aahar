@@ -89,4 +89,4 @@ The root unit suite is only one part of verification. The [CI workflow](.github/
 
 ## Working on the project
 
-Start with the [active handoff](docs/context-management/00-ACTIVE-HANDOFF.md), [improvement backlog](docs/context-management/07-IMPROVEMENT-BACKLOG.md) and [release ledger](docs/context-management/13-RELEASE-READINESS.md). Keep business rules and existing data in mind, add focused regression coverage for behavioral changes, and record any unverified assumptions or remaining release gates. Use branches and pull requests for review; never commit credentials or local environment files.
+Start with the [active handoff](docs/context-management/00-ACTIVE-HANDOFF.md), [improvement backlog](docs/context-management/07-IMPROVEMENT-BACKLOG.md) and [release ledger](docs/context-management/13-RELEASE-READINESS.md). Keep business rules and existing data in mind, add focused regression coverage for behavioral changes, and record any unverified assumptions or remaining release gates. Keep changes in version control and review their tests and release gates; never commit credentials or local environment files.

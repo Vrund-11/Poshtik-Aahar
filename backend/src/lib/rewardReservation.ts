@@ -1,5 +1,27 @@
 import { Prisma } from '@foodmart/database';
 
+// Experimental: acquire sorted owners before inserting an Order. Inserting the
+// order first takes a foreign-key lock which concurrent transactions can both
+// attempt to upgrade, resulting in a deadlock. Revalidation still happens below.
+export async function lockRewardOwnersForNewOrder(
+  tx: Prisma.TransactionClient,
+  customerId: string | null,
+  rewardCodeId: string | null,
+) {
+  const code = rewardCodeId
+    ? await tx.rewardCode.findUnique({ where: { id: rewardCodeId }, select: { customerId: true } })
+    : null;
+  if (rewardCodeId && !code) throw new Error('Reward code not found');
+  const owners = Array.from(new Set([customerId, code?.customerId].filter(
+    (id): id is string => Boolean(id)
+  ))).sort();
+  for (const id of owners) {
+    const rows = await tx.$queryRaw<Array<{ isActive: boolean }>>`
+      SELECT "isActive" FROM "Customer" WHERE id = ${id} FOR UPDATE`;
+    if (!rows[0]?.isActive) throw new Error('Reward customer changed. Refresh the order.');
+  }
+}
+
 // EXPERIMENTAL CORE ONLY. Call only inside the SAME transaction as creation of
 // the priced order. No production path currently uses this helper. Every wallet
 // and reward-code writer must adopt compatible locking before enabling it.

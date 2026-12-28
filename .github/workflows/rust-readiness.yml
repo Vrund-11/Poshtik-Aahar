@@ -1,6 +1,15 @@
 name: Rust readiness experiment
 on:
   workflow_dispatch:
+  push:
+    branches: [codex/v2-release-hardening]
+    paths:
+      - "experiments/rust-readiness/**"
+      - ".github/workflows/rust-readiness.yml"
+      - "backend/src/modules/owner/onboarding.read-model.ts"
+      - "packages/shared/src/utils/onboarding.ts"
+      - "prisma/**"
+      - "package-lock.json"
   pull_request:
     paths:
       - "experiments/rust-readiness/**"

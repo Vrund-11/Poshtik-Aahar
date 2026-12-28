@@ -8,7 +8,6 @@ Snapshot: reviewed candidate commit `a39a5e0` on `codex/v2-release-hardening`; G
 | --- | --- |
 | `main` | GitHub default branch. It does **not** include the current candidate work. |
 | `codex/v2-release-hardening` | Active candidate with current changes and this status map. |
-| [Draft PR #2](https://github.com/Vrund-11/Poshtik-Aahar/pull/2) | Review of the candidate against main. It remains draft with known blockers. |
 
 The repository is public. Old local branches include work not reachable from the candidate; do not delete them without reviewing their contents. A clean Git working tree means there are no uncommitted changes; it does not mean the application is release-ready.
 

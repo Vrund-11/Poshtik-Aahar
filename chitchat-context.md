@@ -1,5 +1,7 @@
 # PostiKK Aaharr — Shared Agent Context (`chitchat-context.md`)
 
+> 2026-12-28: closed PR #2 without merging at owner's request, preserved candidate branch, configured candidate push CI and relevant Rust workflow triggers. Added experimental pre-insert owner locking and cross-restaurant reservation contention test; checkout remains unwired and wallet double-spend remains a release blocker. See active handoff.
+
 > 2026-12-28: audited GitHub and optimization evidence. Added `OPTIMIZATION-STATUS.md`, refreshed draft PR #2 description, confirmed public `main` is distinct from the 42-commit-ahead candidate. Preserve local draft branches with unique commits; wallet and other release blockers remain. See active handoff.
 
 > 2026-12-27: refreshed marketing pages and README with real homepage screenshot and labeled workflow illustration; desktop/mobile browser checks 2/2, shared/backend/web builds and 37 units pass. QR/table guest contact no longer binds identity by unverified phone; isolated DB test passes. Other guest paths and the known cross-path reward double-spend remain open. Incomplete reservation integration was removed; see active handoff.

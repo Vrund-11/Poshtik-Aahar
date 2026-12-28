@@ -2,7 +2,7 @@ name: PostiKK Aaharr CI
 
 on:
   push:
-    branches: [main, phase-1, refactor/v2]
+    branches: [main, phase-1, refactor/v2, codex/v2-release-hardening]
   pull_request:
     branches: [main, phase-1, refactor/v2]
 

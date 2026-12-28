@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { db } from '@foodmart/database';
-import { reserveOrderRewards } from '../lib/rewardReservation';
+import { lockRewardOwnersForNewOrder, reserveOrderRewards } from '../lib/rewardReservation';
 
 // Isolated core test only: production order paths do not yet use this helper.
 test('reservation core serializes wallet holds and reserves a code once', async t => {
@@ -54,4 +54,35 @@ test('reservation core serializes wallet holds and reserves a code once', async 
   assert.equal(codes.filter(r => r.status === 'fulfilled').length, 1);
   assert.equal(codes.filter(r => r.status === 'rejected').length, 1);
   assert.equal(await db.rewardReservation.count({ where: { rewardCodeId: code.id, state: 'HELD' } }), 1);
+
+  // Unlike the existing-order fixture above, this exercises order insertion
+  // and the hold together while both requests compete for one wallet.
+  const secondRestaurant = await db.restaurant.create({ data: {
+    name: 'Second restaurant', planExpiresAt: new Date(Date.now() + 86400000),
+    loyaltyConfig: { create: { isActive: true } },
+  } });
+  const secondWallet = await db.customer.create({ data: {
+    name: 'Shared wallet', phone: randomUUID(), loyaltyAccount: { create: { totalPoints: 100 } },
+  } });
+  const createAndHold = (restaurantId: string) => db.$transaction(async tx => {
+    await lockRewardOwnersForNewOrder(tx, secondWallet.id, null);
+    const created = await tx.order.create({ data: {
+      restaurantId, customerId: secondWallet.id, type: 'TAKEAWAY', paymentStatus: 'PENDING',
+      subtotal: 500, totalAmount: 420, discountAmount: 80, loyaltyPointsUsed: 80,
+    } });
+    await reserveOrderRewards(tx, created.id);
+    return created.id;
+  });
+  const competing = await Promise.allSettled([
+    createAndHold(restaurant.id), createAndHold(secondRestaurant.id),
+  ]);
+  assert.equal(competing.filter(r => r.status === 'fulfilled').length, 1);
+  assert.equal(competing.filter(r => r.status === 'rejected').length, 1);
+  const rejected = competing.find((r): r is PromiseRejectedResult => r.status === 'rejected')!;
+  assert.match(String(rejected.reason?.message), /Reward balance changed/);
+  assert.equal(await db.order.count({ where: { customerId: secondWallet.id } }), 1);
+  const heldAcrossRestaurants = await db.rewardReservation.aggregate({
+    where: { customerId: secondWallet.id, state: 'HELD' }, _sum: { points: true },
+  });
+  assert.equal(Number(heldAcrossRestaurants._sum.points), 80);
 });
