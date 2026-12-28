@@ -26,6 +26,8 @@ A typical dine-in visit starts when a guest scans a table QR or staff enter an o
 
 ## Current status
 
+See [Optimization and release status](OPTIMIZATION-STATUS.md) for what has been measured, what remains unverified, and which branch contains the current work.
+
 **This repository is an active release candidate, not a production-ready deployment.** Features have different levels of testing and some flows still have known release blockers. In particular, rewards can be double-spent across takeaway and table flows because the reservation foundation is not yet connected. Guest identity, payment-provider testing, recovery, representative load and restaurant pilot acceptance also remain open. Do not use real customer data or accept real payments until the [release readiness ledger](docs/context-management/13-RELEASE-READINESS.md) is complete.
 
 Razorpay is deferred for now; local mock payments require explicit development-only configuration and are not evidence of real gateway behavior. Oracle or another production host has not been selected for this release. See the [loyalty reservation blocker](docs/context-management/20-LOYALTY-RESERVATION-BLOCKER.md) for the known failing reproduction and the remaining design work.
