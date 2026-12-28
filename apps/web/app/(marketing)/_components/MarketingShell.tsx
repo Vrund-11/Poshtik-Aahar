@@ -27,7 +27,7 @@ export function MarketingShell({ children }: { children: React.ReactNode }) {
               href="/register"
               className="px-4 py-1.5 rounded-lg bg-[#B02F00] text-white text-[13px] font-semibold hover:bg-[#962800] transition-colors"
             >
-              Start Free
+              Get started
             </Link>
           </div>
         </div>
@@ -40,7 +40,7 @@ export function MarketingShell({ children }: { children: React.ReactNode }) {
           <div className="space-y-2">
             <p className="text-base font-bold text-[#B02F00]">PostiKK Aaharr</p>
             <p className="leading-relaxed text-[#7C665B]">
-              QR Ordering, Offline Counter POS, Bilingual Kitchen Display, GST Billing & Retention CRM built for Indian outlets.
+              Tools for orders, kitchen coordination, billing and restaurant operations.
             </p>
           </div>
           <div className="space-y-1.5">
@@ -53,17 +53,16 @@ export function MarketingShell({ children }: { children: React.ReactNode }) {
           </div>
           <div className="space-y-1.5">
             <p className="font-semibold text-[#1F1B10]">Get Started</p>
-            <Link href="/pricing" className="block hover:text-[#B02F00]">Pricing (₹0 Forever Tier)</Link>
-            <Link href="/register" className="block hover:text-[#B02F00]">60-Second Setup</Link>
+            <Link href="/pricing" className="block hover:text-[#B02F00]">Pricing</Link>
+            <Link href="/register" className="block hover:text-[#B02F00]">Get Started</Link>
             <Link href="/login" className="block hover:text-[#B02F00]">Partner POS Login</Link>
             <Link href="/discover" className="block hover:text-[#B02F00]">Customer Discovery</Link>
           </div>
           <div className="space-y-1.5">
             <p className="font-semibold text-[#1F1B10]">Legal &amp; Reliability</p>
-            <Link href="/privacy" className="block hover:text-[#B02F00]">Privacy Policy (DPDP)</Link>
+            <Link href="/privacy" className="block hover:text-[#B02F00]">Privacy Policy</Link>
             <Link href="/terms" className="block hover:text-[#B02F00]">Terms of Service</Link>
             <Link href="/refund-policy" className="block hover:text-[#B02F00]">Refund &amp; Cancellation Policy</Link>
-            <p className="pt-1 text-[#7C665B]">0% commission on direct UPI payments</p>
           </div>
         </div>
       </footer>

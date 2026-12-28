@@ -1,5 +1,7 @@
 # PostiKK Aaharr — Shared Agent Context (`chitchat-context.md`)
 
+> 2026-12-27: refreshed marketing pages and README with real homepage screenshot and labeled workflow illustration; desktop/mobile browser checks 2/2, shared/backend/web builds and 37 units pass. QR/table guest contact no longer binds identity by unverified phone; isolated DB test passes. Other guest paths and the known cross-path reward double-spend remain open. Incomplete reservation integration was removed; see active handoff.
+
 > 2026-12-27: experimental unwired reward reservation schema/helper and isolated contention test added; 9 migrations, zero schema drift, test DB removed. Checkout still bypasses holds and known cross-path double-spend remains. Guest phone upsert no longer overwrites profile name; account linkage/disclosure remains unsafe. See handoff and `20-LOYALTY-RESERVATION-BLOCKER.md`. Shared/backend/web builds and 37 units pass.
 
 > 2026-12-27: reproduced cross-path takeaway/table wallet double-spend; known failing isolated test remains outside CI. Prepaid authenticated reward owner is now consistent; reward evaluation rejects disabled points and capped overconsumption. Isolated tests pass, as do shared/backend/web builds and 37 units. Durable reward reservations, late-capture handling, stale pricing and anonymous phone profile overwrite remain release blockers; see `20-LOYALTY-RESERVATION-BLOCKER.md`.

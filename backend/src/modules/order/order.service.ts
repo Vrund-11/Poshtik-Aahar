@@ -74,18 +74,10 @@ export class OrderService {
       throw new Error('QR ordering is temporarily paused by staff. Please call a waiter.');
     }
 
-    // Attach lightweight Name + Phone customer profile if provided
-    let customerId: string | null = session.customerId || auth.userId || null;
-    if (guestPhone) {
-      const guestCust = await OrderRepository.upsertGuestCustomer(guestName || session.guestName || 'Guest', guestPhone);
-      customerId = guestCust.id;
-      await OrderRepository.attachCustomerToSession(
-        session.id,
-        guestCust.id,
-        guestName || guestCust.name,
-        guestCust.phone
-      );
-    }
+    // Guest contact details do not prove ownership of a customer account.
+    // Keep existing session ownership unchanged and link an order only when the
+    // authenticated customer owns the session.
+    const customerId: string | null = authorizedByCustomer ? auth.userId! : null;
 
     const menuItemIds = items.map((i) => i.menuItemId);
     const dbMenuItems = await OrderRepository.findMenuItemsForRestaurant(menuItemIds, restaurantId);
@@ -140,7 +132,9 @@ export class OrderService {
         notes,
       },
       orderItemsData,
-      session.tableId
+      session.tableId,
+      null,
+      guestPhone ? { guestName, guestPhone: guestPhone.replace(/\D/g, '').slice(-10) } : undefined
     );
 
     const sanitizedOrder = sanitizeOrder(order);

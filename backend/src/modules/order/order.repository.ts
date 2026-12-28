@@ -165,7 +165,8 @@ export class OrderRepository {
     takeawayPayment?: {
       method: 'CASH' | 'UPI' | 'CARD';
       confirmedBy: string;
-    } | null
+    } | null,
+    guestContact?: { guestName?: string; guestPhone: string }
   ) {
     return db.$transaction(async (tx) => {
       if (orderData.sessionId) {
@@ -178,6 +179,15 @@ export class OrderRepository {
           FOR UPDATE OF t, s
         `;
         if (sessions.length !== 1) throw new Error('Table session is no longer active');
+        if (guestContact) {
+          await tx.tableSession.update({
+            where: { id: orderData.sessionId },
+            data: {
+              ...(guestContact.guestName ? { guestName: guestContact.guestName } : {}),
+              guestPhone: guestContact.guestPhone,
+            },
+          });
+        }
       }
       // Session lock serializes all table entry paths, including prepaid drafts.
       // Retain cancelled rounds so a later order never reuses an existing number.

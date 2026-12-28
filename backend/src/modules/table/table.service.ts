@@ -225,14 +225,9 @@ export class TableService {
       throw new Error(`Table is currently not available (status: ${table.status})`);
     }
 
-    let customerId: string | null = userId || null;
-    if (!customerId && guestInfo?.guestPhone) {
-      const guestCust = await TableRepository.upsertGuestCustomer(
-        guestInfo.guestName || 'Guest',
-        guestInfo.guestPhone
-      );
-      customerId = guestCust.id;
-    }
+    // A contact phone is not account identity. Only the authenticated customer
+    // may be associated with this new session.
+    const customerId: string | null = userId || null;
 
     const requiresVerify = restaurant.securityMode === 'VERIFY_CODE';
     const codes: string[] = [];
@@ -410,19 +405,18 @@ export class TableService {
     }
     await TableService.assertSessionAccess(auth, session);
 
-    const customer = await TableRepository.upsertGuestCustomer(guestName, guestPhone);
+    // Save contact details without linking a customer account by phone.
     const updated = await TableRepository.updateSessionGuest(
       sessionId,
       guestName,
-      customer.phone,
-      customer.id
+      guestPhone.replace(/\D/g, '').slice(-10)
     );
 
     return {
       sessionId: updated.id,
       guestName: updated.guestName,
       guestPhone: updated.guestPhone,
-      customerId: customer.id,
+      customerId: auth.userId && auth.userId === session.customerId ? auth.userId : null,
     };
   }
 

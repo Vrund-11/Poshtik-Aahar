@@ -128,6 +128,7 @@ jobs:
             "foodmart_prepaid_identity_ci:backend/src/tests/prepaid-customer-identity-api.ts:development:true"
             "foodmart_reward_evaluation_ci:backend/src/tests/reward-evaluation-safety-api.ts:test"
             "foodmart_guest_profile_ci:backend/src/tests/guest-profile-name-api.ts:test"
+            "foodmart_guest_identity_qr_ci:backend/src/tests/qr-guest-identity-api.ts:test"
             "foodmart_reward_reservation_core_ci:backend/src/tests/reward-reservation-core-api.ts:test"
             "foodmart_rust_order_contract_local:experiments/rust-order/contract.test.ts:test:false:false:true"
             "foodmart_tenancy_ci:backend/src/tests/inventory-tenancy-api.ts:test"
@@ -174,3 +175,7 @@ jobs:
           npm run build --workspace=packages/shared
       - name: Check guest payment and tracking UX
         run: ./node_modules/.bin/playwright test --config=playwright.ux.config.ts
+      - name: Build and check marketing on desktop and mobile
+        run: |
+          npm run build --workspace=apps/web
+          ./node_modules/.bin/playwright test --config=playwright.marketing.config.ts

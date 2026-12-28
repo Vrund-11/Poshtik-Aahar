@@ -158,7 +158,7 @@ export default function RegisterRestaurantPage() {
             disabled={loading}
             className="w-full h-11 bg-[#B02F00] text-white rounded-lg font-semibold text-sm hover:bg-[#962800] disabled:opacity-50 transition-colors"
           >
-            {loading ? 'Creating Restaurant...' : 'Start Free Trial'}
+            {loading ? 'Creating Restaurant...' : 'Create restaurant'}
           </button>
         </form>
 

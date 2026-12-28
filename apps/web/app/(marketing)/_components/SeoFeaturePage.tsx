@@ -38,10 +38,10 @@ export function SeoFeaturePage({ config }: { config: SeoPageConfig }) {
           <p className="text-base text-[#5B4B41] max-w-3xl leading-relaxed">{config.subtitle}</p>
           <div className="flex flex-wrap gap-3 pt-2">
             <Link href="/register" className="px-5 py-2.5 rounded-lg bg-[#B02F00] text-white font-semibold text-sm hover:bg-[#962800] transition-colors">
-              Register Free (60s Setup)
+              Get started
             </Link>
             <Link href="/pricing" className="px-5 py-2.5 rounded-lg bg-white border border-[#DDD2C3] text-[#1F1B10] font-semibold text-sm hover:border-[#B02F00] transition-colors">
-              View Plans (From ₹0)
+              View plans
             </Link>
           </div>
         </div>

@@ -180,19 +180,14 @@ export class TableRepository {
     });
   }
 
-  static async updateSessionGuest(
-    id: string,
-    guestName: string,
-    guestPhone: string,
-    customerId?: string | null
-  ) {
-    return db.tableSession.update({
-      where: { id },
-      data: {
-        guestName,
-        guestPhone,
-        ...(customerId ? { customerId } : {}),
-      },
+  static async updateSessionGuest(id: string, guestName: string, guestPhone: string) {
+    return db.$transaction(async (tx) => {
+      const updated = await tx.tableSession.updateMany({
+        where: { id, status: { in: ['ACTIVE', 'BILL_REQUESTED', 'PENDING_VERIFICATION'] } },
+        data: { guestName, guestPhone },
+      });
+      if (updated.count !== 1) throw new Error('Table session is no longer active');
+      return tx.tableSession.findUniqueOrThrow({ where: { id } });
     });
   }
 
