@@ -6,7 +6,6 @@ import { createReservationSchema, updateReservationStatusSchema } from '@foodmar
 import { authMiddleware, optionalAuthMiddleware } from '../../middleware/auth';
 import { rbacMiddleware } from '../../middleware/rbac';
 import { publish } from '../../lib/sse';
-import { OrderRepository } from '../order/order.repository';
 
 const router = new Hono();
 
@@ -53,12 +52,12 @@ router.post('/', optionalAuthMiddleware(), zValidator('json', createReservationS
     return c.json({ success: false, message: 'Cannot create a reservation in the past' });
   }
 
-  let resolvedCustomerId: string | null = user?.userId || null;
-  if (!resolvedCustomerId && guestPhone) {
-    const cust = await OrderRepository.upsertGuestCustomer(guestName || 'Guest', guestPhone);
-    resolvedCustomerId = cust.id;
-  }
-  if (!resolvedCustomerId) {
+  // A phone number is contact information, not proof of account ownership.
+  // Only an authenticated customer token can associate a reservation with a profile.
+  const resolvedCustomerId = user && !user.role ? user.userId : null;
+  const normalizedName = guestName?.trim() || null;
+  const normalizedPhone = guestPhone?.replace(/\D/g, '').slice(-10) || null;
+  if (!resolvedCustomerId && (!normalizedName || normalizedName.length < 2 || !normalizedPhone || normalizedPhone.length !== 10)) {
     return c.json({ success: false, message: 'Please enter Name and 10-digit Phone number to book' }, 400);
   }
 
@@ -66,8 +65,8 @@ router.post('/', optionalAuthMiddleware(), zValidator('json', createReservationS
     data: {
       branchId,
       customerId: resolvedCustomerId,
-      guestName: guestName?.trim() || null,
-      guestPhone: guestPhone?.trim() || null,
+      guestName: normalizedName,
+      guestPhone: normalizedPhone,
       partySize,
       date: reservationDate,
       timeSlot,

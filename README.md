@@ -28,9 +28,9 @@ A typical dine-in visit starts when a guest scans a table QR or staff enter an o
 
 See [Optimization and release status](OPTIMIZATION-STATUS.md) for what has been measured, what remains unverified, and which branch contains the current work.
 
-**This repository is an active release candidate, not a production-ready deployment.** Features have different levels of testing and some flows still have known release blockers. In particular, rewards can be double-spent across takeaway and table flows because the reservation foundation is not yet connected. Guest identity, payment-provider testing, recovery, representative load and restaurant pilot acceptance also remain open. Do not use real customer data or accept real payments until the [release readiness ledger](docs/context-management/13-RELEASE-READINESS.md) is complete.
+**This repository is an active release candidate, not a production-ready deployment.** Features have different levels of testing and some flows still have known release blockers. In particular, prepaid rewards can still race other order flows because the reservation foundation is not yet connected; stale counter-takeaway rewards can require manual reconciliation. Guest identity, payment-provider testing, recovery, representative load and restaurant pilot acceptance also remain open. Do not use real customer data or accept real payments until the [release readiness ledger](docs/context-management/13-RELEASE-READINESS.md) is complete.
 
-Razorpay is deferred for now; local mock payments require explicit development-only configuration and are not evidence of real gateway behavior. Oracle or another production host has not been selected for this release. See the [loyalty reservation blocker](docs/context-management/20-LOYALTY-RESERVATION-BLOCKER.md) for the known failing reproduction and the remaining design work.
+Razorpay is deferred for now; local mock payments require explicit development-only configuration and are not evidence of real gateway behavior. Oracle or another production host has not been selected for this release. See the [loyalty reservation blocker](docs/context-management/20-LOYALTY-RESERVATION-BLOCKER.md) for the original reproduction and the remaining design work.
 
 ## Explore the code
 
@@ -85,7 +85,7 @@ npm run build --workspace=backend
 npm run build --workspace=apps/web
 ```
 
-The root unit suite is only one part of verification. The [CI workflow](.github/workflows/ci.yml) also runs isolated PostgreSQL regressions, browser UX checks and a backup/restore drill. Database tests may create or modify fixtures: run them only against their explicitly named disposable databases. The known cross-path wallet regression is intentionally outside the passing CI suite until fixed.
+The root unit suite is only one part of verification. The [CI workflow](.github/workflows/ci.yml) also runs isolated PostgreSQL regressions, browser UX checks and a backup/restore drill. Database tests may create or modify fixtures: run them only against their explicitly named disposable databases. The counter takeaway/table wallet regression runs in CI; prepaid reward concurrency remains a separate release gate.
 
 ## Working on the project
 

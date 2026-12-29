@@ -285,7 +285,7 @@ export async function completeOrderLoyaltyRewards(params: {
         redeemedSessionId: sessionId || null, redeemedAt: new Date(),
       },
     }).catch((error) => { if (params.tx) throw error; return null; });
-    if (params.tx && redeemed?.count !== 1) throw new Error('Reward changed. Refresh the bill.');
+    if (params.tx && redeemed?.count !== 1) throw new RewardEvaluationError('Reward changed. Refresh the bill.');
   }
 
   if (!customerId) {

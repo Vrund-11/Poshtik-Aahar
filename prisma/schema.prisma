@@ -516,6 +516,7 @@ model Order {
   payment      Payment?
   paymentAttempt PaymentAttempt?
   rewardReservation RewardReservation?
+  guestContact OrderGuestContact?
   refunds      PaymentRefund[]
 
   @@index([restaurantId, createdAt])
@@ -630,6 +631,13 @@ model LoyaltyAccount {
 
   customer     Customer             @relation(fields: [customerId], references: [id], onDelete: Cascade)
   transactions LoyaltyTransaction[]
+}
+
+// Guest contact is separate from the account and is fetched explicitly by staff flows.
+model OrderGuestContact {
+  orderId String @id
+  phone   String
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
 }
 
 model LoyaltyTransaction {

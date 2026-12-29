@@ -109,7 +109,7 @@ export class PaymentService {
       orderType = 'DINE_IN';
       // An authenticated order belongs to the principal whose wallet is priced.
       // A guest token may grant session access without transferring account identity.
-      customerId = auth.userId || session.customerId || null;
+      customerId = auth.userId || null;
     }
 
     if (!restaurantId) {
@@ -183,15 +183,13 @@ export class PaymentService {
       throw new Error('Restaurant test checkout is unavailable');
     }
 
-    // A contact phone is not proof of another account. Keep authenticated
-    // checkout ownership bound to the same user whose wallet is evaluated.
-    if (body.guestPhone && !auth.userId) {
-      const cust = await OrderRepository.upsertGuestCustomer(body.guestName || 'Guest', body.guestPhone);
-      customerId = cust.id;
-      if (sessionId) {
-        await OrderRepository.attachCustomerToSession(sessionId, cust.id, cust.name, cust.phone);
-      }
-    }
+    // A contact phone is never proof of customer identity. Store anonymous
+    // contact information separately without looking up or linking a profile.
+    const guestPhone = !auth.userId && body.guestPhone
+      ? body.guestPhone.replace(/\D/g, '').slice(-10)
+      : null;
+    if (guestPhone !== null && guestPhone.length !== 10) throw new Error('Invalid guest phone');
+    const guestName = !auth.userId ? body.guestName?.trim() || null : null;
 
     const menuItemIds = body.items.map((i) => i.menuItemId);
     const dbItems = await OrderRepository.findMenuItemsForRestaurant(menuItemIds, restaurantId);
@@ -265,6 +263,10 @@ export class PaymentService {
           FOR UPDATE OF t, s
         `;
         if (active.length !== 1) throw new Error('Table session is no longer active');
+        if (guestPhone) await tx.tableSession.update({
+          where: { id: sessionId },
+          data: { guestPhone, ...(guestName ? { guestName } : {}) },
+        });
       }
       const roundNumber = sessionId
         ? ((await tx.order.aggregate({ where: { sessionId }, _max: { roundNumber: true } }))._max.roundNumber || 0) + 1
@@ -274,6 +276,8 @@ export class PaymentService {
           sessionId,
           customerId,
           restaurantId,
+          orderedByName: guestName,
+          ...(guestPhone ? { guestContact: { create: { phone: guestPhone } } } : {}),
           type: orderType,
           source: orderType === 'TAKEAWAY' ? 'TAKEAWAY_ONLINE' : 'QR_GUEST',
           status: 'RECEIVED',
@@ -339,6 +343,7 @@ export class PaymentService {
       include: {
         items: true,
         paymentAttempt: true,
+        guestContact: { select: { phone: true } },
         customer: {
           select: { name: true, phone: true },
         },
@@ -557,7 +562,7 @@ export class PaymentService {
     const confirmed = txResult.updatedOrder;
     const orderAccessKey = confirmed.type === 'TAKEAWAY' ? makeOrderAccessKey(confirmed.id) : undefined;
     const customerName = order.customer?.name || confirmed.orderedByName || 'Online Guest';
-    const customerPhone = order.customer?.phone || '';
+    const customerPhone = order.customer?.phone || order.guestContact?.phone || '';
 
     const sanitized = {
       ...confirmed,

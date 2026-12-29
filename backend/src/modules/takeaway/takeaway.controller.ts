@@ -1,7 +1,9 @@
 import { Hono } from 'hono';
 import { zValidator } from '@hono/zod-validator';
 
-import { db } from '@foodmart/database';
+import { db, Prisma } from '@foodmart/database';
+import { RewardEvaluationError } from '../../lib/rewardEvaluationError';
+
 import {
   placeTakeawayOrderSchema,
   paymentMethodSchema,
@@ -449,50 +451,107 @@ router.patch('/:id/paid', authMiddleware(), zValidator('json', paymentMethodSche
     return c.json({ success: false, message: 'Online checkout must settle through the gateway reconciliation flow' }, 409);
   }
 
-  // Transactionally: update order & create payment record for counter orders only
-  const result = await db.$transaction(async (tx) => {
-    const changed = await tx.order.updateMany({
-      where: {
-        id, type: 'TAKEAWAY', gatewayOrderId: null,
-        status: { in: ['READY', 'PREPARING'] },
-      },
-      data: { status: 'DELIVERED', paymentStatus: 'CONFIRMED' },
+  // Preserve booked totals; reject stale rewards before recording counter payment.
+  const points = new Prisma.Decimal(order.loyaltyPointsUsed || 0);
+  const bookedRewards = points.gt(0) || Boolean(order.appliedRewardCodeId);
+  let result;
+  try {
+    result = await db.$transaction(async (tx) => {
+      // Deactivation and table settlement lock customer records first. A manual
+      // reward can belong to a different customer, so lock both owners in order.
+      const codeOwner = order.appliedRewardCodeId
+        ? await tx.rewardCode.findUnique({ where: { id: order.appliedRewardCodeId }, select: { customerId: true } })
+        : null;
+      if (order.appliedRewardCodeId && !codeOwner) {
+        throw new RewardEvaluationError('Reward changed. Reconcile the order before collecting payment.');
+      }
+      const owners = Array.from(new Set([order.customerId, codeOwner?.customerId].filter(
+        (value): value is string => Boolean(value)
+      ))).sort();
+      let customerActive = !order.customerId;
+      for (const ownerId of owners) {
+        const rows = await tx.$queryRaw<Array<{ isActive: boolean }>>`
+          SELECT "isActive" FROM "Customer" WHERE id = ${ownerId} FOR UPDATE`;
+        if (ownerId === order.customerId) customerActive = rows[0]?.isActive === true;
+        if (!rows[0]?.isActive && (bookedRewards || ownerId !== order.customerId)) {
+          throw new RewardEvaluationError('Reward customer changed. Reconcile the order before collecting payment.');
+        }
+      }
+      if (points.gt(0)) {
+        if (!order.customerId) throw new RewardEvaluationError('Reward wallet missing. Reconcile the order before collecting payment.');
+        const config = await tx.$queryRaw<Array<{ isActive: boolean }>>`
+          SELECT "isActive" FROM "LoyaltyConfig" WHERE "restaurantId" = ${order.restaurantId} FOR SHARE`;
+        const wallets = await tx.$queryRaw<Array<{ totalPoints: Prisma.Decimal }>>`
+          SELECT "totalPoints" FROM "LoyaltyAccount" WHERE "customerId" = ${order.customerId} FOR UPDATE`;
+        const held = await tx.rewardReservation.aggregate({
+          where: { customerId: order.customerId, state: 'HELD' }, _sum: { points: true },
+        });
+        if (!config[0]?.isActive || !wallets[0] ||
+            new Prisma.Decimal(wallets[0].totalPoints).minus(held._sum.points ?? 0).lt(points)) {
+          throw new RewardEvaluationError('Reward balance changed. Reconcile the order before collecting payment.');
+        }
+      }
+      if (order.appliedRewardCodeId) {
+        const codes = await tx.$queryRaw<Array<{ customerId: string; restaurantId: string; status: string; expiresAt: Date | null }>>`
+          SELECT "customerId", "restaurantId", status, "expiresAt" FROM "reward_codes"
+          WHERE id = ${order.appliedRewardCodeId} FOR UPDATE`;
+        const code = codes[0];
+        const heldCode = await tx.rewardReservation.findFirst({
+          where: { rewardCodeId: order.appliedRewardCodeId, state: 'HELD' }, select: { id: true },
+        });
+        if (!code || code.customerId !== codeOwner?.customerId || code.restaurantId !== order.restaurantId ||
+            code.status !== 'ACTIVE' || (code.expiresAt && code.expiresAt.getTime() <= Date.now()) || heldCode) {
+          throw new RewardEvaluationError('Reward code changed. Reconcile the order before collecting payment.');
+        }
+      }
+      const changed = await tx.order.updateMany({
+        where: {
+          id, restaurantId: order.restaurantId, type: 'TAKEAWAY', gatewayOrderId: null,
+          customerId: order.customerId, appliedRewardCodeId: order.appliedRewardCodeId,
+          loyaltyPointsUsed: order.loyaltyPointsUsed, totalAmount: order.totalAmount,
+          discountAmount: order.discountAmount, paymentStatus: order.paymentStatus,
+          status: { in: ['READY', 'PREPARING'] },
+        },
+        data: { status: 'DELIVERED', paymentStatus: 'CONFIRMED' },
+      });
+      if (changed.count !== 1) throw new RewardEvaluationError('Order changed. Refresh before collecting payment.');
+      const updatedOrder = await tx.order.findUniqueOrThrow({ where: { id }, include: { items: true } });
+
+      const previousPayment = await tx.payment.findUnique({ where: { orderId: id } });
+      await tx.payment.upsert({
+        where: { orderId: id },
+        create: {
+          orderId: id,
+          amount: order.totalAmount,
+          method,
+          status: 'CONFIRMED',
+          confirmedAt: new Date(),
+          confirmedBy: user.userId,
+        },
+        update: previousPayment?.status === 'CONFIRMED' && previousPayment.confirmedAt
+          ? {}
+          : { method, status: 'CONFIRMED', confirmedAt: new Date(), confirmedBy: user.userId },
+      });
+
+      // A deactivated customer may still collect an order without rewards.
+      // Loyalty, payment and order state otherwise commit or roll back together.
+      if (customerActive || bookedRewards) {
+        await completeOrderLoyaltyRewards({
+          restaurantId: order.restaurantId, customerId: order.customerId,
+          grandTotal: Number(order.totalAmount),
+          items: updatedOrder.items.map(it => ({ menuItemId: it.menuItemId, quantity: it.quantity, name: it.name })),
+          appliedRewardCodeId: order.appliedRewardCodeId, pointsUsed: Number(points),
+          orderId: order.id, tx,
+        });
+      }
+      return updatedOrder;
     });
-    if (changed.count !== 1) throw new Error('Order state changed; verify payment before retrying');
-    const updatedOrder = await tx.order.findUniqueOrThrow({ where: { id }, include: { items: true } });
-
-    const previousPayment = await tx.payment.findUnique({ where: { orderId: id } });
-    await tx.payment.upsert({
-      where: { orderId: id },
-      create: {
-        orderId: id,
-        amount: order.totalAmount,
-        method,
-        status: 'CONFIRMED',
-        confirmedAt: new Date(),
-        confirmedBy: user.userId,
-      },
-      update: previousPayment?.status === 'CONFIRMED' && previousPayment.confirmedAt
-        ? {}
-        : { method, status: 'CONFIRMED', confirmedAt: new Date(), confirmedBy: user.userId },
-    });
-
-    return updatedOrder;
-  });
-
-  const loyaltyResult = await completeOrderLoyaltyRewards({
-    restaurantId: order.restaurantId,
-    customerId: order.customerId,
-    grandTotal: Number(order.totalAmount),
-    items: order.items.map((it) => ({
-      menuItemId: it.menuItemId,
-      quantity: it.quantity,
-      name: it.name,
-    })),
-    appliedRewardCodeId: order.appliedRewardCodeId,
-    pointsUsed: Number(order.loyaltyPointsUsed || 0),
-    orderId: order.id,
-  }).catch(() => ({ loyaltyToken: null, newlyUnlockedCodes: [] }));
+  } catch (error) {
+    if (error instanceof RewardEvaluationError) {
+      return c.json({ success: false, message: error.message }, 409);
+    }
+    throw error;
+  }
 
   const sanitized = sanitizeOrder(result);
 
@@ -507,7 +566,7 @@ router.patch('/:id/paid', authMiddleware(), zValidator('json', paymentMethodSche
 
   return c.json({
     success: true,
-    message: 'Takeaway order paid and picked up. Loyalty rewards processed.',
+    message: 'Takeaway order paid and picked up.',
     data: {
       ...sanitized,
       loyaltyToken: null,
@@ -530,6 +589,7 @@ router.get('/restaurant/:restaurantId', authMiddleware(), async (c) => {
   }
 
   const include = {
+    guestContact: { select: { phone: true } },
     items: true,
     customer: {
       select: { id: true, name: true, phone: true, email: true },
@@ -554,7 +614,10 @@ router.get('/restaurant/:restaurantId', authMiddleware(), async (c) => {
     }),
   ]);
 
-  const sanitizedOrders = [...activeOrders, ...completedOrders].map(sanitizeOrder);
+  const sanitizedOrders = [...activeOrders, ...completedOrders].map(({ guestContact, ...order }) => ({
+    ...sanitizeOrder(order),
+    guestPhone: guestContact?.phone || null,
+  }));
 
   return c.json({
     success: true,

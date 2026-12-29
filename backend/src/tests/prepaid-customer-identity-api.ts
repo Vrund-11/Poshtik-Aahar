@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { randomInt, randomUUID } from 'node:crypto';
 import { db } from '@foodmart/database';
 import { PaymentService } from '../modules/payment/payment.service';
+import { takeawayRouter } from '../modules/takeaway/takeaway.controller';
+import { signAccessToken } from '../lib/jwt';
 
 test('prepaid rewards and retry stay bound to the authenticated customer', async t => {
   const url = new URL(process.env.DATABASE_URL || '');
@@ -19,6 +21,7 @@ test('prepaid rewards and retry stay bound to the authenticated customer', async
     loyaltyAccount: { create: { totalPoints: 200 } } } });
   const restaurant = await db.restaurant.create({
     data: { name: 'Identity fixture', planExpiresAt: new Date(Date.now()+86400000),
+      staff: { create: { name: 'Owner', email: randomUUID() + '@example.invalid', role: 'OWNER', passwordHash: 'test' } },
       loyaltyConfig: { create: { isActive: true, pointsPerHundred: 0 } },
       branches: { create: { name: 'Main', address: 'Test', floors: { create: {
         name: 'Floor', tables: { create: { number: 1, capacity: 2, status: 'SEATED' } },
@@ -27,7 +30,7 @@ test('prepaid rewards and retry stay bound to the authenticated customer', async
         items: { create: { name: 'Dish', price: 500 } },
       } } } },
     },
-    include: { branches: { include: { floors: { include: { tables: true } } } },
+    include: { staff: true, branches: { include: { floors: { include: { tables: true } } } },
       menus: { include: { categories: { include: { items: true } } } } },
   });
   const item = restaurant.menus[0].categories[0].items[0];
@@ -59,13 +62,47 @@ test('prepaid rewards and retry stay bound to the authenticated customer', async
   assert.equal(Number(saved.loyaltyPointsUsed), 10);
   assert.equal((await db.tableSession.findUniqueOrThrow({ where: { id: session.id } })).customerId, contact.id);
 
-  // Anonymous guest contact capture continues to use its own guest profile.
-  const guestPhone = phone();
-  const guestOrder = await PaymentService.createRazorpayOrder({}, {
-    restaurantId: restaurant.id, items: [{ menuItemId: item.id, quantity: 1 }],
-    guestPhone, guestName: 'Guest', clientIdempotencyKey: randomUUID(),
+  // A phone number alone never links a guest to an existing customer account.
+  const guestBody = { restaurantId: restaurant.id, items: [{ menuItemId: item.id, quantity: 1 }],
+    guestPhone: contact.phone, guestName: 'Guest', clientIdempotencyKey: randomUUID() };
+  const guestOrder = await PaymentService.createRazorpayOrder({}, guestBody);
+  const guest = await db.order.findUniqueOrThrow({
+    where: { id: guestOrder.orderId }, include: { customer: true, guestContact: true },
   });
-  const guest = await db.order.findUniqueOrThrow({ where: { id: guestOrder.orderId }, include: { customer: true } });
-  assert.equal(guest.customer?.phone, guestPhone);
-  assert.equal(guest.customer?.name, 'Guest');
+  assert.equal(guest.customerId, null);
+  assert.equal(guest.customer, null);
+  assert.equal(guest.guestContact?.phone, contact.phone);
+  assert.equal(guest.orderedByName, 'Guest');
+  assert.equal((await db.customer.findUniqueOrThrow({ where: { id: contact.id } })).name, 'Other customer');
+  const guestRetry = await PaymentService.createRazorpayOrder({}, guestBody);
+  assert.equal(guestRetry.orderId, guestOrder.orderId);
+  const confirmation = await PaymentService.confirmPrepaidOrder({
+    razorpayOrderId: guestOrder.razorpayOrderId, razorpayPaymentId: 'pay_mock_' + (Date.now() + 100),
+  });
+  assert.ok(!JSON.stringify(confirmation).includes(contact.phone), 'guest phone must not leak in confirmation');
+  assert.ok(guestOrder.orderAccessKey);
+  const unauthorized = await takeawayRouter.request('/' + guestOrder.orderId);
+  assert.ok(unauthorized.status >= 400);
+  const tracking = await takeawayRouter.request('/' + guestOrder.orderId + '?key=' + guestOrder.orderAccessKey);
+  assert.equal(tracking.status, 200);
+  assert.ok(!JSON.stringify(await tracking.json()).includes(contact.phone), 'guest phone must not leak in tracking');
+  const staff = restaurant.staff[0];
+  const staffToken = signAccessToken({ userId: staff.id, email: staff.email, role: 'OWNER', restaurantId: restaurant.id });
+  const staffList = await takeawayRouter.request('/restaurant/' + restaurant.id, {
+    headers: { authorization: 'Bearer ' + staffToken },
+  });
+  assert.equal(staffList.status, 200);
+  const staffRows: any[] = (await staffList.json() as any).data;
+  assert.equal(staffRows.find(row => row.id === guestOrder.orderId)?.guestPhone, contact.phone);
+  const noStaff = await takeawayRouter.request('/restaurant/' + restaurant.id);
+  assert.equal(noStaff.status, 401);
+  const anonSession = await PaymentService.createRazorpayOrder(
+    { guestToken: session.guestToken },
+    { sessionId: session.id, items: [{ menuItemId: item.id, quantity: 1 }],
+      guestPhone: contact.phone, guestName: 'Visitor', clientIdempotencyKey: randomUUID() },
+  );
+  const anonRow = await db.order.findUniqueOrThrow({ where: { id: anonSession.orderId }, include: { guestContact: true } });
+  assert.equal(anonRow.customerId, null);
+  assert.equal(anonRow.guestContact?.phone, contact.phone);
+  assert.equal((await db.tableSession.findUniqueOrThrow({ where: { id: session.id } })).customerId, contact.id);
 });

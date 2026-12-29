@@ -1,5 +1,7 @@
 # PostiKK Aaharr — Shared Agent Context (`chitchat-context.md`)
 
+> 2026-12-28: counter takeaway pickup now commits payment and loyalty together with stale reward checks; table-versus-counter race, retry and rollback regression passes. Reservation and anonymous prepaid guest contacts no longer attach accounts by phone; staff-only contact and public privacy regression passes. Prepaid reward races, reservation lifecycle, other guest paths and stale pricing remain open; no production-ready claim. See active handoff.
+
 > 2026-12-28: closed PR #2 without merging at owner's request, preserved candidate branch, configured candidate push CI and relevant Rust workflow triggers. Added experimental pre-insert owner locking and cross-restaurant reservation contention test; checkout remains unwired and wallet double-spend remains a release blocker. See active handoff.
 
 > 2026-12-28: audited GitHub and optimization evidence. Added `OPTIMIZATION-STATUS.md`, refreshed draft PR #2 description, confirmed public `main` is distinct from the 42-commit-ahead candidate. Preserve local draft branches with unique commits; wallet and other release blockers remain. See active handoff.

@@ -23,6 +23,7 @@ interface Order {
   paymentStatus?: string;
   gatewayOrderId?: string | null;
   orderedByName?: string | null;
+  guestPhone?: string | null;
   status: 'RECEIVED' | 'PREPARING' | 'READY' | 'DELIVERED' | 'CANCELLED';
   subtotal: number;
   taxAmount: number;
@@ -338,8 +339,8 @@ export default function TakeawayManagement() {
               </button>
             </div>
 
-            {selectedOrder.customer?.phone && (
-              <p className="text-[#5B4B41] tabular-nums">Phone: {selectedOrder.customer.phone}</p>
+            {(selectedOrder.customer?.phone || selectedOrder.guestPhone) && (
+              <p className="text-[#5B4B41] tabular-nums">Phone: {selectedOrder.customer?.phone || selectedOrder.guestPhone}</p>
             )}
             <div className="flex items-center gap-2">
               <Badge tone={selectedOrder.gatewayOrderId && selectedOrder.paymentStatus === 'CONFIRMED' ? 'success' : 'warning'}>
@@ -354,7 +355,7 @@ export default function TakeawayManagement() {
                     tableLabel: 'TAKEAWAY',
                     tokenNumber: orderCode(selectedOrder),
                     customerName: selectedOrder.customer?.name || selectedOrder.orderedByName || 'Guest',
-                    customerPhone: selectedOrder.customer?.phone,
+                    customerPhone: selectedOrder.customer?.phone || selectedOrder.guestPhone || undefined,
                     paidOnline: Boolean(selectedOrder.gatewayOrderId && selectedOrder.paymentStatus === 'CONFIRMED'),
                     notes: selectedOrder.notes,
                     createdAt: selectedOrder.createdAt,
