@@ -39,6 +39,12 @@ function assertCapturedWebhook(entity: any, paymentId: unknown, orderId: unknown
   }
 }
 
+class RecordedRewardReviewError extends Error {
+  constructor() {
+    super('Payment needs manual reconciliation. Contact the restaurant.');
+  }
+}
+
 export class PaymentService {
   /**
    * Guest food orders MUST use the restaurant's own Razorpay merchant keys (zero platform funds-holding).
@@ -431,6 +437,17 @@ export class PaymentService {
           },
           update: {},
         });
+        // Preserve an existing binding. Only link an unbound attempt if no other
+        // attempt owns this provider order; never overwrite conflicting evidence.
+        if (!attempt.providerOrderId) {
+          const owner = await tx.paymentAttempt.findUnique({ where: { providerOrderId: params.razorpayOrderId } });
+          if (!owner) {
+            await tx.paymentAttempt.updateMany({
+              where: { orderId: order.id, providerOrderId: null },
+              data: { providerOrderId: params.razorpayOrderId },
+            });
+          }
+        }
         const observation = await tx.paymentReviewEvent.createMany({
           data: [{
             receipt: attempt.receipt, orderId: order.id, restaurantId: order.restaurantId,
@@ -455,7 +472,7 @@ export class PaymentService {
               reviewPaymentId: params.razorpayPaymentId, updatedAt: new Date() },
           });
         }
-        return null;
+        return { rewardReviewRecorded: true as const };
       }
       let activeTableId: string | undefined;
       if (order.sessionId) {
@@ -618,6 +635,7 @@ export class PaymentService {
     });
 
     if (!txResult) throw new Error('Payment needs manual reconciliation. Contact the restaurant.');
+    if ('rewardReviewRecorded' in txResult) throw new RecordedRewardReviewError();
     const confirmed = txResult.updatedOrder;
     const orderAccessKey = confirmed.type === 'TAKEAWAY' ? makeOrderAccessKey(confirmed.id) : undefined;
     const customerName = order.customer?.name || confirmed.orderedByName || 'Online Guest';
@@ -767,13 +785,16 @@ export class PaymentService {
       }
 
       assertCapturedWebhook(entity, razorpayPaymentId, razorpayOrderId);
-      const confirmed = await PaymentService.confirmPrepaidOrder({
-        razorpayOrderId,
-        razorpayPaymentId,
-        skipSignatureCheck: true,
-        paymentMethod: mapRazorpayMethodToPaymentMethod(entity?.method),
-      });
-      return { confirmedOrderId: confirmed.id };
+      try {
+        const confirmed = await PaymentService.confirmPrepaidOrder({
+          razorpayOrderId, razorpayPaymentId, skipSignatureCheck: true,
+          paymentMethod: mapRazorpayMethodToPaymentMethod(entity?.method),
+        });
+        return { confirmedOrderId: confirmed.id };
+      } catch (error) {
+        if (error instanceof RecordedRewardReviewError) return { reviewRequired: true };
+        throw error;
+      }
     }
 
     // 2. Legacy / order-lookup route
@@ -808,13 +829,16 @@ export class PaymentService {
           throw new Error('Webhook payment amount or currency mismatch');
         }
         assertCapturedWebhook(entity, razorpayPaymentId, razorpayOrderId);
-        const confirmed = await PaymentService.confirmPrepaidOrder({
-          razorpayOrderId,
-          razorpayPaymentId,
-          skipSignatureCheck: true,
-          paymentMethod: mapRazorpayMethodToPaymentMethod(entity?.method),
-        });
-        return { confirmedOrderId: confirmed.id };
+        try {
+          const confirmed = await PaymentService.confirmPrepaidOrder({
+            razorpayOrderId, razorpayPaymentId, skipSignatureCheck: true,
+            paymentMethod: mapRazorpayMethodToPaymentMethod(entity?.method),
+          });
+          return { confirmedOrderId: confirmed.id };
+        } catch (error) {
+          if (error instanceof RecordedRewardReviewError) return { reviewRequired: true };
+          throw error;
+        }
       }
     }
 

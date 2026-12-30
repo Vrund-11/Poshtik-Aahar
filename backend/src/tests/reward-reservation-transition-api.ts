@@ -1,0 +1,98 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { db } from '@foodmart/database';
+import { reserveOrderRewards, transitionOrderRewardReservation } from '../lib/rewardReservation';
+
+test('experimental transitions settle atomically, replay safely, and fail closed', async t => {
+  const url = new URL(process.env.DATABASE_URL || '');
+  assert.equal(url.hostname, '127.0.0.1');
+  assert.equal(url.pathname, '/foodmart_reward_reservation_transition_ci');
+  assert.equal(process.env.NODE_ENV, 'test');
+  t.after(async () => { await db.$disconnect(); });
+
+  const restaurant = await db.restaurant.create({ data: {
+    name: 'Transitions', planExpiresAt: new Date(Date.now() + 86400000),
+    loyaltyConfig: { create: { isActive: true } },
+  } });
+  async function fixture() {
+    const customer = await db.customer.create({ data: {
+      name: 'Customer', phone: randomUUID(), loyaltyAccount: { create: { totalPoints: 100 } },
+    } });
+    const code = await db.rewardCode.create({ data: {
+      restaurantId: restaurant.id, customerId: customer.id, code: randomUUID(),
+      title: 'Test', sourceType: 'TEST', rewardType: 'FIXED', rewardValue: 10,
+    } });
+    const order = await db.order.create({ data: {
+      restaurantId: restaurant.id, customerId: customer.id, type: 'TAKEAWAY',
+      paymentStatus: 'PENDING', subtotal: 500, totalAmount: 410,
+      discountAmount: 90, loyaltyPointsUsed: 80, appliedRewardCodeId: code.id,
+    } });
+    await db.$transaction(tx => reserveOrderRewards(tx, order.id));
+    return { customer, order, code };
+  }
+  const transition = (id: string, target: 'CONSUMED' | 'RELEASED') =>
+    db.$transaction(tx => transitionOrderRewardReservation(tx, id, target));
+  async function paid(id: string, amount = 410) {
+    await db.order.update({ where: { id }, data: { status: 'DELIVERED', paymentStatus: 'CONFIRMED',
+      payment: { create: { amount, method: 'CASH', status: 'CONFIRMED', confirmedAt: new Date() } },
+    } });
+  }
+
+  const first = await fixture();
+  await paid(first.order.id);
+  const retries = await Promise.all([
+    transition(first.order.id, 'CONSUMED'), transition(first.order.id, 'CONSUMED'),
+  ]);
+  assert.ok(retries.every(row => row.state === 'CONSUMED'));
+  assert.equal(Number((await db.loyaltyAccount.findUniqueOrThrow({ where: { customerId: first.customer.id } })).totalPoints), 20);
+  assert.equal(await db.loyaltyTransaction.count({ where: { orderId: first.order.id, type: 'REDEEMED' } }), 1);
+  const redeemed = await db.rewardCode.findUniqueOrThrow({ where: { id: first.code.id } });
+  assert.equal(redeemed.status, 'REDEEMED');
+  assert.equal(redeemed.redeemedOrderId, first.order.id);
+  await assert.rejects(transition(first.order.id, 'RELEASED'), /finalized differently/);
+
+  const release = await fixture();
+  await assert.rejects(transition(release.order.id, 'RELEASED'), /unpaid cancelled/);
+  await db.order.update({ where: { id: release.order.id }, data: { status: 'CANCELLED' } });
+  await Promise.all([transition(release.order.id, 'RELEASED'), transition(release.order.id, 'RELEASED')]);
+  assert.equal((await db.rewardReservation.findUniqueOrThrow({ where: { orderId: release.order.id } })).state, 'RELEASED');
+  await assert.rejects(transition(release.order.id, 'CONSUMED'), /finalized differently/);
+
+  const badAmount = await fixture();
+  await paid(badAmount.order.id, 409);
+  await assert.rejects(transition(badAmount.order.id, 'CONSUMED'), /confirmed full/);
+  assert.equal((await db.rewardReservation.findUniqueOrThrow({ where: { orderId: badAmount.order.id } })).state, 'HELD');
+
+  const rollback = await fixture();
+  await paid(rollback.order.id);
+  await db.loyaltyAccount.update({ where: { customerId: rollback.customer.id }, data: { totalPoints: 1 } });
+  await assert.rejects(transition(rollback.order.id, 'CONSUMED'), /balance requires review/);
+  assert.equal((await db.rewardCode.findUniqueOrThrow({ where: { id: rollback.code.id } })).status, 'ACTIVE');
+  assert.equal((await db.rewardReservation.findUniqueOrThrow({ where: { orderId: rollback.order.id } })).state, 'HELD');
+  assert.equal(await db.loyaltyTransaction.count({ where: { orderId: rollback.order.id } }), 0);
+
+  const uncertain = await fixture();
+  await db.order.update({ where: { id: uncertain.order.id }, data: { status: 'CANCELLED' } });
+  await db.paymentAttempt.create({ data: {
+    orderId: uncertain.order.id, receipt: randomUUID(), requestHash: 'test', merchantKeyHash: 'test',
+  } });
+  await assert.rejects(transition(uncertain.order.id, 'RELEASED'), /reconciliation/);
+  assert.equal((await db.rewardReservation.findUniqueOrThrow({ where: { orderId: uncertain.order.id } })).state, 'HELD');
+
+  const outerRollback = await fixture();
+  await paid(outerRollback.order.id);
+  await assert.rejects(db.$transaction(async tx => {
+    await transitionOrderRewardReservation(tx, outerRollback.order.id, 'CONSUMED');
+    throw new Error('forced outer rollback');
+  }), /forced outer rollback/);
+  assert.equal((await db.rewardCode.findUniqueOrThrow({ where: { id: outerRollback.code.id } })).status, 'ACTIVE');
+  assert.equal(Number((await db.loyaltyAccount.findUniqueOrThrow({ where: { customerId: outerRollback.customer.id } })).totalPoints), 100);
+  assert.equal((await db.rewardReservation.findUniqueOrThrow({ where: { orderId: outerRollback.order.id } })).state, 'HELD');
+  assert.equal(await db.loyaltyTransaction.count({ where: { orderId: outerRollback.order.id } }), 0);
+
+  const gateway = await fixture();
+  await db.order.update({ where: { id: gateway.order.id }, data: { status: 'CANCELLED', gatewayOrderId: randomUUID() } });
+  await assert.rejects(transition(gateway.order.id, 'RELEASED'), /reconciliation/);
+  assert.equal((await db.rewardReservation.findUniqueOrThrow({ where: { orderId: gateway.order.id } })).state, 'HELD');
+});

@@ -169,9 +169,10 @@ export class OrderRepository {
     guestContact?: { guestName?: string; guestPhone: string }
   ) {
     return db.$transaction(async (tx) => {
+      let sessionCustomerId: string | null = null;
       if (orderData.sessionId) {
-        const sessions = await tx.$queryRaw<Array<{ id: string }>>`
-          SELECT s.id FROM "TableSession" s
+        const sessions = await tx.$queryRaw<Array<{ id: string; customerId: string | null }>>`
+          SELECT s.id, s."customerId" FROM "TableSession" s
           JOIN "Table" t ON t.id = s."tableId"
           WHERE s.id = ${orderData.sessionId}
             AND s.status IN ('ACTIVE', 'BILL_REQUESTED')
@@ -179,6 +180,7 @@ export class OrderRepository {
           FOR UPDATE OF t, s
         `;
         if (sessions.length !== 1) throw new Error('Table session is no longer active');
+        sessionCustomerId = sessions[0].customerId;
         if (guestContact) {
           await tx.tableSession.update({
             where: { id: orderData.sessionId },
@@ -214,6 +216,8 @@ export class OrderRepository {
       const newOrder = await tx.order.create({
         data: {
           ...orderData,
+          ...(orderData.source === 'COUNTER_POS' && orderData.sessionId ? { customerId: sessionCustomerId } : {}),
+          ...(orderData.type === 'TAKEAWAY' && guestContact ? { guestContact: { create: { phone: guestContact.guestPhone } } } : {}),
           roundNumber,
           kotNumber: rest.kotSeq,
           ...takeawayBillFields,

@@ -1,5 +1,111 @@
 import { Prisma } from '@foodmart/database';
 
+/**
+ * Experimental only; no production caller. Existing loyalty writers do not
+ * honor holds. Do not combine with completeOrderLoyaltyRewards. The caller
+ * must acquire sorted reward-owner locks before writing the order, and commit
+ * payment/order changes and this transition in one transaction.
+ */
+export async function transitionOrderRewardReservation(
+  tx: Prisma.TransactionClient, orderId: string, target: 'CONSUMED' | 'RELEASED',
+) {
+  const initial = await tx.order.findUnique({
+    where: { id: orderId },
+    select: { customerId: true, restaurantId: true, appliedRewardCodeId: true },
+  });
+  if (!initial) throw new Error('Order not found');
+  const initialCode = initial.appliedRewardCodeId
+    ? await tx.rewardCode.findUnique({ where: { id: initial.appliedRewardCodeId }, select: { customerId: true } })
+    : null;
+  if (initial.appliedRewardCodeId && !initialCode) throw new Error('Reward code not found');
+  // Same lock order as reserveOrderRewards: sorted owners, order, code, wallet.
+  const owners = Array.from(new Set([initial.customerId, initialCode?.customerId].filter(
+    (id): id is string => Boolean(id)
+  ))).sort();
+  let ownersActive = true;
+  for (const id of owners) {
+    const rows = await tx.$queryRaw<Array<{ isActive: boolean }>>`
+      SELECT "isActive" FROM "Customer" WHERE id = ${id} FOR UPDATE`;
+    if (!rows[0]) throw new Error('Reward owner missing');
+    ownersActive = ownersActive && rows[0].isActive;
+  }
+  const locked = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
+  if (!locked[0]) throw new Error('Order not found');
+  const order = await tx.order.findUniqueOrThrow({
+    where: { id: orderId },
+    include: { payment: true, paymentAttempt: true, rewardReservation: true },
+  });
+  const hold = order.rewardReservation;
+  if (order.customerId !== initial.customerId || order.restaurantId !== initial.restaurantId ||
+      order.appliedRewardCodeId !== initial.appliedRewardCodeId || !hold ||
+      hold.restaurantId !== order.restaurantId ||
+      hold.customerId !== (order.loyaltyPointsUsed.gt(0) ? order.customerId : null) ||
+      hold.rewardCodeId !== order.appliedRewardCodeId || !hold.points.eq(order.loyaltyPointsUsed) ||
+      hold.points.lt(0) || hold.points.gt(order.discountAmount)) {
+    throw new Error('Reservation does not match order snapshot');
+  }
+  if (hold.state === target) return hold;
+  if (hold.state !== 'HELD') throw new Error('Reservation already finalized differently');
+  // Provider attempts may capture late, including when no gateway ID exists.
+  if (order.type !== 'TAKEAWAY' || order.gatewayOrderId || order.gatewayPaymentId || order.paymentAttempt) {
+    throw new Error('Gateway or unsupported order requires reconciliation');
+  }
+  if (target === 'RELEASED') {
+    if (order.status !== 'CANCELLED' || order.paymentStatus === 'CONFIRMED' ||
+        order.payment?.status === 'CONFIRMED') {
+      throw new Error('Release requires an unpaid cancelled order');
+    }
+    return tx.rewardReservation.update({ where: { id: hold.id }, data: { state: target } });
+  }
+  if (order.status !== 'DELIVERED' || order.paymentStatus !== 'CONFIRMED' ||
+      !order.payment || order.payment.status !== 'CONFIRMED' ||
+      !order.payment.confirmedAt || !order.payment.amount.eq(order.totalAmount)) {
+    throw new Error('Consumption requires confirmed full takeaway payment');
+  }
+  if (!ownersActive) throw new Error('Inactive reward owner requires review');
+  if (hold.rewardCodeId) {
+    const codes = await tx.$queryRaw<Array<{
+      customerId: string; restaurantId: string; status: string; expiresAt: Date | null;
+    }>>`SELECT "customerId", "restaurantId", status, "expiresAt"
+       FROM "reward_codes" WHERE id = ${hold.rewardCodeId} FOR UPDATE`;
+    const code = codes[0];
+    if (!code || code.customerId !== initialCode?.customerId || code.restaurantId !== hold.restaurantId ||
+        code.status !== 'ACTIVE' || (code.expiresAt && code.expiresAt.getTime() <= Date.now())) {
+      throw new Error('Reward code requires review');
+    }
+    await tx.rewardCode.update({ where: { id: hold.rewardCodeId }, data: {
+      status: 'REDEEMED', redeemedOrderId: order.id, redeemedAt: new Date(),
+    } });
+  }
+  if (hold.points.gt(0)) {
+    if (!hold.customerId) throw new Error('Reward wallet owner missing');
+    const wallets = await tx.$queryRaw<Array<{ id: string; totalPoints: Prisma.Decimal }>>`
+      SELECT id, "totalPoints" FROM "LoyaltyAccount" WHERE "customerId" = ${hold.customerId} FOR UPDATE`;
+    const wallet = wallets[0];
+    if (!wallet) throw new Error('Reward wallet not found');
+    const held = await tx.rewardReservation.aggregate({
+      where: { customerId: hold.customerId, state: 'HELD' }, _sum: { points: true },
+    });
+    if (new Prisma.Decimal(wallet.totalPoints).lt(held._sum.points ?? 0)) {
+      throw new Error('Reward balance requires review');
+    }
+    const prior = await tx.loyaltyTransaction.findFirst({
+      where: { orderId, accountId: wallet.id, type: 'REDEEMED' },
+    });
+    if (prior) throw new Error('Existing reward debit requires review');
+    await tx.loyaltyAccount.update({
+      where: { id: wallet.id }, data: { totalPoints: { decrement: hold.points } },
+    });
+    await tx.loyaltyTransaction.create({ data: {
+      accountId: wallet.id, restaurantId: hold.restaurantId, points: hold.points,
+      type: 'REDEEMED', description: `Redeemed ₹${hold.points}`, orderId,
+    } });
+  }
+  return tx.rewardReservation.update({ where: { id: hold.id }, data: { state: target } });
+}
+
+
 // Experimental: acquire sorted owners before inserting an Order. Inserting the
 // order first takes a foreign-key lock which concurrent transactions can both
 // attempt to upgrade, resulting in a deadlock. Revalidation still happens below.

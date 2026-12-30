@@ -1,5 +1,7 @@
 # PostiKK Aaharr — Shared Agent Context (`chitchat-context.md`)
 
+> 2026-12-29: POS phone is contact-only for new orders; verified legacy reward capture webhook is acknowledged after durable review recording. Experimental local reservation consume/release remains unwired. Three focused isolated database tests pass and join CI; builds and 37 units pass. Historical identity, reward lifecycle, reconciliation and other release gates remain open; see active handoff.
+
 > 2026-12-29: prepaid wallet/code redemption temporarily disabled before provider call; verified legacy reward-discounted captures enter review without repricing, tested with mock duplicate/distinct and missing-attempt cases. Anonymous takeaway phone now contact-only; identity tests pass. Durable reservations, POS identity, real provider and reconciliation UX remain open; see handoff.
 
 > 2026-12-28: counter takeaway pickup now commits payment and loyalty together with stale reward checks; table-versus-counter race, retry and rollback regression passes. Reservation and anonymous prepaid guest contacts no longer attach accounts by phone; staff-only contact and public privacy regression passes. Prepaid reward races, reservation lifecycle, other guest paths and stale pricing remain open; no production-ready claim. See active handoff.

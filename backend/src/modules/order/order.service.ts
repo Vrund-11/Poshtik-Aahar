@@ -233,11 +233,8 @@ export class OrderService {
       taxConfig
     );
 
-    let customerId: string | null = null;
-    if (data.customerPhone) {
-      const cust = await OrderRepository.upsertGuestCustomer(data.customerName || 'Walk-in Guest', data.customerPhone);
-      customerId = cust.id;
-    }
+    // Staff-entered contact information does not authenticate a customer account.
+    const guestPhone = data.customerPhone?.replace(/\D/g, '').slice(-10);
 
     if (data.orderType === 'DINE_IN') {
       if (!data.tableId) {
@@ -251,19 +248,10 @@ export class OrderService {
 
       const activeSession = await OrderRepository.findActiveSessionByTable(table.id);
       if (activeSession) {
-        if (customerId && !activeSession.customerId) {
-          await OrderRepository.attachCustomerToSession(
-            activeSession.id,
-            customerId,
-            data.customerName,
-            data.customerPhone
-          );
-        }
-
         const order = await OrderRepository.createOrderTransaction(
           {
             sessionId: activeSession.id,
-            customerId: activeSession.customerId || customerId,
+            customerId: null, // The locked session supplies any authenticated association.
             restaurantId: data.restaurantId,
             type: 'DINE_IN',
             source: 'COUNTER_POS',
@@ -278,7 +266,9 @@ export class OrderService {
             notes: data.notes,
           },
           orderItemsData,
-          table.id
+          table.id,
+          null,
+          guestPhone ? { guestName: data.customerName, guestPhone } : undefined
         );
 
         const sanitizedOrder = sanitizeOrder(order);
@@ -299,9 +289,9 @@ export class OrderService {
       const { session, order } = await OrderRepository.createCounterDineInWithNewSession({
         tableId: table.id,
         restaurantId: data.restaurantId,
-        customerId,
+        customerId: null,
         guestName: data.customerName || 'Walk-In Guest',
-        guestPhone: data.customerPhone || null,
+        guestPhone: guestPhone || null,
         clientIdempotencyKey: data.clientIdempotencyKey,
         subtotal,
         taxAmount,
@@ -339,7 +329,8 @@ export class OrderService {
     const order = await OrderRepository.createOrderTransaction(
       {
         sessionId: null,
-        customerId,
+        customerId: null,
+        orderedByName: data.customerName,
         restaurantId: data.restaurantId,
         type: 'TAKEAWAY',
         source: 'TAKEAWAY_COUNTER',
@@ -358,7 +349,8 @@ export class OrderService {
       null,
       data.markPaid && data.paymentMethod
         ? { method: data.paymentMethod, confirmedBy: staff.id }
-        : null
+        : null,
+      guestPhone ? { guestName: data.customerName, guestPhone } : undefined
     );
 
     const sanitizedOrder = sanitizeOrder(order);
