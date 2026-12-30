@@ -36,18 +36,18 @@ test('prepaid rewards and retry stay bound to the authenticated customer', async
   const item = restaurant.menus[0].categories[0].items[0];
   const table = restaurant.branches[0].floors[0].tables[0];
   const body = { restaurantId: restaurant.id, items: [{ menuItemId: item.id, quantity: 1 }],
-    guestPhone: contact.phone, guestName: 'Untrusted name', redeemPoints: 20,
+    guestPhone: contact.phone, guestName: 'Untrusted name', redeemPoints: 0,
     clientIdempotencyKey: randomUUID() };
   const created = await PaymentService.createRazorpayOrder({ userId: owner.id }, body);
   let saved = await db.order.findUniqueOrThrow({ where: { id: created.orderId } });
   assert.equal(saved.customerId, owner.id);
-  assert.equal(Number(saved.loyaltyPointsUsed), 20);
+  assert.equal(Number(saved.loyaltyPointsUsed), 0);
   assert.equal((await db.customer.findUniqueOrThrow({ where: { id: contact.id } })).name, 'Other customer');
   const replay = await PaymentService.createRazorpayOrder({ userId: owner.id }, body);
   assert.equal(replay.orderId, created.orderId);
   await PaymentService.confirmPrepaidOrder({ razorpayOrderId: created.razorpayOrderId,
     razorpayPaymentId: 'pay_mock_' + Date.now() });
-  assert.equal(Number((await db.loyaltyAccount.findUniqueOrThrow({ where: { customerId: owner.id } })).totalPoints), 80);
+  assert.equal(Number((await db.loyaltyAccount.findUniqueOrThrow({ where: { customerId: owner.id } })).totalPoints), 100);
   assert.equal(Number((await db.loyaltyAccount.findUniqueOrThrow({ where: { customerId: contact.id } })).totalPoints), 200);
 
   const session = await db.tableSession.create({ data: { tableId: table.id, customerId: contact.id,
@@ -55,11 +55,11 @@ test('prepaid rewards and retry stay bound to the authenticated customer', async
   const sessionOrder = await PaymentService.createRazorpayOrder(
     { userId: owner.id, guestToken: session.guestToken },
     { sessionId: session.id, items: [{ menuItemId: item.id, quantity: 1 }],
-      redeemPoints: 10, clientIdempotencyKey: randomUUID() },
+      redeemPoints: 0, clientIdempotencyKey: randomUUID() },
   );
   saved = await db.order.findUniqueOrThrow({ where: { id: sessionOrder.orderId } });
   assert.equal(saved.customerId, owner.id);
-  assert.equal(Number(saved.loyaltyPointsUsed), 10);
+  assert.equal(Number(saved.loyaltyPointsUsed), 0);
   assert.equal((await db.tableSession.findUniqueOrThrow({ where: { id: session.id } })).customerId, contact.id);
 
   // A phone number alone never links a guest to an existing customer account.

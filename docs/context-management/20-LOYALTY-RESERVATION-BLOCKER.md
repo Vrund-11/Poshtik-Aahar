@@ -1,6 +1,6 @@
 # Cross-path loyalty reservation blocker
 
-The isolated `backend/src/tests/loyalty-cross-path-wallet-api.ts` originally reproduced a takeaway and table spending 80 points each from one 100-point wallet. Counter takeaway pickup now rechecks and commits loyalty with payment; the sequential and concurrent table-versus-counter regression passes and runs in CI. This is a containment, not a reservation: a previously quoted discount can require staff reconciliation at pickup, and prepaid or other writers still bypass the same locking protocol. The broader release blocker remains.
+The isolated `backend/src/tests/loyalty-cross-path-wallet-api.ts` originally reproduced a takeaway and table spending 80 points each from one 100-point wallet. Counter takeaway pickup now rechecks and commits loyalty with payment; the sequential and concurrent table-versus-counter regression passes and runs in CI. This is a containment, not a reservation: a previously quoted discount can require staff reconciliation at pickup. New prepaid wallet and reward-code redemption is temporarily disabled; verified legacy captures with booked rewards enter review without changing their booked totals. Other writers and the full reservation lifecycle remain a release blocker.
 
 An experimental reserve-only helper and additive reservation table now exist, with an isolated contention test. No production path uses them; consumption, release, coherent lock ordering, deactivation and gateway reconciliation are not implemented. They do not protect the flows described above.
 

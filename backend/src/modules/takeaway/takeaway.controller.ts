@@ -15,7 +15,6 @@ import { publish } from '../../lib/sse';
 import { resolveServerItemPricing } from '../../lib/pricing';
 import { computeGstTotals } from '../../lib/invoice';
 import { evaluateCheckoutRewards, completeOrderLoyaltyRewards } from '../../lib/loyaltyEngine';
-import { OrderRepository } from '../order/order.repository';
 import { enqueueInventoryOperation, inventoryPayloadForItems } from '../inventory/inventory-operations';
 import { makeOrderAccessKey, verifyOrderAccessKey } from '../../lib/orderAccess';
 
@@ -94,7 +93,7 @@ router.post('/', optionalAuthMiddleware(), zValidator('json', placeTakeawayOrder
     });
     if (existing) {
       if (existing.restaurantId !== restaurantId || existing.type !== 'TAKEAWAY' ||
-          existing.source !== 'TAKEAWAY_ONLINE' || !user?.userId || existing.customerId !== user.userId) {
+          existing.source !== 'TAKEAWAY_ONLINE' || !user?.userId || Boolean(user.role) || existing.customerId !== user.userId) {
         return c.json({ success: false, message: 'Checkout key already used. Contact the restaurant if an order was placed.' }, 409);
       }
       const orderAccessKey = makeOrderAccessKey(existing.id);
@@ -165,16 +164,11 @@ router.post('/', optionalAuthMiddleware(), zValidator('json', placeTakeawayOrder
   // Retrieve Tax configuration + identify customer before reward evaluation
   const tokenNumber = generateTokenNumber();
 
-  let customerId: string | null = user?.userId || null;
-  let displayCustomerName = user?.name || user?.email || guestName || 'Guest';
-  let displayCustomerPhone = guestPhone || '';
-  if (!customerId && guestPhone) {
-    const guestCust = await OrderRepository.upsertGuestCustomer(guestName || 'Guest', guestPhone);
-    customerId = guestCust.id;
-    displayCustomerName = guestCust.name;
-    displayCustomerPhone = guestCust.phone;
-  }
-  if (!customerId) {
+  // Phone is contact information, not proof of ownership of an account.
+  const customerId = user && !user.role ? user.userId : null;
+  const displayCustomerName = customerId ? (user?.name || user?.email || 'Guest') : (guestName?.trim() || 'Guest');
+  const displayCustomerPhone = guestPhone?.replace(/\D/g, '').slice(-10) || '';
+  if (!customerId && displayCustomerPhone.length !== 10) {
     return c.json({ success: false, message: 'Please enter Name and 10-digit Phone to place takeaway order' }, 400);
   }
 
@@ -190,7 +184,7 @@ router.post('/', optionalAuthMiddleware(), zValidator('json', placeTakeawayOrder
   }));
   const rewardEval = await evaluateCheckoutRewards({
     restaurantId,
-    customerId: user?.userId || null,
+    customerId,
     items: evalItems,
     subtotal,
     manualRewardCode: rewardCode,
@@ -214,6 +208,7 @@ router.post('/', optionalAuthMiddleware(), zValidator('json', placeTakeawayOrder
       status: 'RECEIVED',
       paymentStatus: 'PENDING',
       orderedByName: displayCustomerName,
+      ...(!customerId && displayCustomerPhone ? { guestContact: { create: { phone: displayCustomerPhone } } } : {}),
       subtotal,
       discountAmount,
       appliedRewardCodeId: rewardEval.appliedRewardCode?.id || null,

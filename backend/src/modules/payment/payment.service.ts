@@ -233,6 +233,12 @@ export class PaymentService {
       redeemPoints: body.redeemPoints,
     });
 
+    // Until rewards can be reserved and reconciled across every payment path,
+    // do not create a new prepaid charge with wallet or reward-code redemption.
+    if (rewardEval.pointsUsed > 0 || rewardEval.appliedRewardCode) {
+      throw new Error('Prepaid reward redemption is temporarily unavailable. Skip automatic rewards and remove points to continue.');
+    }
+
     const taxConfig = await OrderRepository.findTaxConfig(restaurantId);
     const { discountAmount, serviceCharge, cgstAmount, sgstAmount, taxAmount, roundOff, grandTotal } = computeGstTotals(
       subtotal,
@@ -398,6 +404,59 @@ export class PaymentService {
 
     // Atomic conditional claim inside $transaction prevents verify-client + webhook race
     const txResult = await db.$transaction(async (tx) => {
+      // A legacy reward-discounted capture cannot safely consume a wallet that
+      // was never reserved. Preserve verified capture evidence for review instead
+      // of changing the booked total or silently double-spending rewards.
+      if (Number(order.loyaltyPointsUsed || 0) > 0 || order.appliedRewardCodeId) {
+        await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${order.id} FOR UPDATE`;
+        const current = await tx.order.findUniqueOrThrow({
+          where: { id: order.id }, include: { items: true },
+        });
+        if (current.paymentStatus === 'CONFIRMED' && current.gatewayPaymentId === params.razorpayPaymentId) {
+          return { alreadyConfirmed: true, updatedOrder: current };
+        }
+
+        // Older orders can predate PaymentAttempt. The synthetic receipt is
+        // explicitly labelled; it is not a reconstructed provider receipt.
+        const syntheticReceipt = `legacy_reward_review:${order.id}`;
+        const attempt = await tx.paymentAttempt.upsert({
+          where: { orderId: order.id },
+          create: {
+            receipt: syntheticReceipt, orderId: order.id,
+            requestHash: 'LEGACY_REWARD_REVIEW_NO_REQUEST_HASH',
+            merchantKeyHash: merchantHash(keys.keyId),
+            providerOrderId: params.razorpayOrderId,
+            state: 'REVIEW', reason: 'REWARD_RECONCILIATION_REQUIRED',
+            reviewPaymentId: params.razorpayPaymentId,
+          },
+          update: {},
+        });
+        const observation = await tx.paymentReviewEvent.createMany({
+          data: [{
+            receipt: attempt.receipt, orderId: order.id, restaurantId: order.restaurantId,
+            eventType: 'CAPTURE_OBSERVED', paymentId: params.razorpayPaymentId,
+            providerOrderId: params.razorpayOrderId,
+            amountPaise: Math.round(Number(order.totalAmount) * 100),
+            evidence: {
+              source: keys.isMock ? 'local_mock' : params.skipSignatureCheck ? 'signed_webhook' : 'provider_fetch',
+              syntheticLegacyReceipt: attempt.receipt === syntheticReceipt,
+            },
+            dedupeKey: `${attempt.receipt}:capture:${params.razorpayPaymentId}`,
+            reason: 'REWARD_RECONCILIATION_REQUIRED',
+          }],
+          skipDuplicates: true,
+        });
+        // A newly observed capture reopens review; a duplicate does not reopen
+        // an already resolved observation.
+        if (observation.count) {
+          await tx.paymentAttempt.update({
+            where: { orderId: order.id },
+            data: { state: 'REVIEW', reason: 'REWARD_RECONCILIATION_REQUIRED',
+              reviewPaymentId: params.razorpayPaymentId, updatedAt: new Date() },
+          });
+        }
+        return null;
+      }
       let activeTableId: string | undefined;
       if (order.sessionId) {
         const [active] = await tx.$queryRaw<Array<{ tableId: string }>>`

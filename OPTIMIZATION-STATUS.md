@@ -26,7 +26,7 @@ No area is certified “perfectly optimized.” No representative sustained end-
 
 ## Not ready for release
 
-1. **Rewards and payments:** the [counter takeaway/table wallet test](backend/src/tests/loyalty-cross-path-wallet-api.ts) now passes with a pickup-time check; prepaid and other paths can still race. Reservation infrastructure is experimental and unwired. Consumption, release, legacy orders and uncertain or late captures require safe reconciliation. See [reservation blocker](docs/context-management/20-LOYALTY-RESERVATION-BLOCKER.md).
+1. **Rewards and payments:** the [counter takeaway/table wallet test](backend/src/tests/loyalty-cross-path-wallet-api.ts) now passes with a pickup-time check; new prepaid reward redemption is temporarily disabled; legacy discounted captures enter review. Reservation infrastructure is experimental and unwired. Consumption, release, legacy orders and uncertain or late captures require safe reconciliation. See [reservation blocker](docs/context-management/20-LOYALTY-RESERVATION-BLOCKER.md).
 2. **Customer identity:** QR/table guest contact is partially hardened; takeaway, prepaid, reservations, POS and historical linked sessions need review before treating phone as account identity.
 3. **Pricing and streaming:** settings can change between pricing and settlement. Customer stream checks reduce exposure but an in-flight event can race deactivation.
 4. **Operational verification:** representative load, real devices and restaurant pilot, deployment security, monitoring, off-host backup and restore, and legal/refund-policy review remain open.

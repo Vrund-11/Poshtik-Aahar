@@ -140,6 +140,7 @@ export default function DineInCartPage() {
           notes: cookingNotes,
           guestName: guestName.trim() || undefined,
           guestPhone: cleanPhone || undefined,
+          skipAuto: true,
           clientIdempotencyKey: idempotencyKey,
         });
         checkoutAttempt.current = null;
@@ -287,7 +288,7 @@ export default function DineInCartPage() {
                       className="w-full h-10 bg-white border border-[#DDD2C3] px-3 rounded-lg text-xs"
                     />
                     <p className="text-[11px] text-[#7C665B]">
-                      For order updates, GST bill &amp; loyalty rewards.
+                      Used as contact information for this order.
                     </p>
                   </div>
                 )}
@@ -308,6 +309,11 @@ export default function DineInCartPage() {
                   <span className="font-bold text-lg text-[#B02F00] tabular-nums">₹{cartTotal}</span>
                 </div>
 
+                {prepaidRequired && (
+                  <p className="text-xs leading-5 text-[#5B4B41]" role="status">
+                    Rewards and points are temporarily unavailable for prepaid orders. Other eligible offers can still apply.
+                  </p>
+                )}
                 <button
                   onClick={handlePlaceOrder}
                   disabled={submitting || cartItems.length === 0}
