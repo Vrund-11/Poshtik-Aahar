@@ -9,7 +9,7 @@ test('POS respects required, optional and multi-select modifiers', async ({ page
   await page.route('**/api/v1/menus/restaurant-offline/menu', route => route.fulfill({ json: { success: true, data: {
     categories: [{ id: 'category-1', name: 'Meals', items: [{ id: 'item-1', name: 'Idli', price: 100, isVeg: true, isAvailable: true,
       modifiers: JSON.stringify([
-        { name: 'Size', required: true, minSelections: 1, maxSelections: 1, options: [{ name: 'Regular', price: 0 }, { name: 'Large', price: 20 }] },
+        { name: 'Size', required: true, minSelections: 0, maxSelections: 1, options: [{ name: 'Regular', price: 0 }, { name: 'Large', price: 20 }] },
         { name: 'Extras', required: false, minSelections: 0, maxSelections: 2, options: [{ name: 'Cheese', price: 10 }, { name: 'Chilli', price: 5 }, { name: 'Sauce', price: 5 }] },
       ]) },
       { id: 'legacy-flat', name: 'Legacy Meal', price: 50, isVeg: true, isAvailable: true, modifiers: JSON.stringify([{ name: 'Butter', price: 5 }, { name: 'Jam', price: 5 }]) },

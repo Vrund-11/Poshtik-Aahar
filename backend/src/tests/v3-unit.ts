@@ -255,6 +255,18 @@ test('modifier pricing rejects invalid menu prices rather than returning an inva
   assert.equal(resolveServerItemPricing({ price: 100, modifiers: [{ name: 'Free', price: 0 }] }, [{ name: 'Free' }]).unitPrice, 100);
 });
 
+test('modifier pricing enforces group minimum and preserves legacy flat options', () => {
+  const item = { price: 100, modifiers: [
+    { name: 'Sauce', required: true, minSelections: 0, options: [{ name: 'Mild', price: 5 }] },
+    { name: 'Extras', minSelections: 2, options: [{ name: 'A', price: 1 }, { name: 'B', price: 2 }] },
+    { name: 'Flat legacy', price: 3 },
+  ] };
+  assert.throws(() => resolveServerItemPricing(item, []), /at least 1.*Sauce/);
+  assert.throws(() => resolveServerItemPricing(item, [{ group: 'Sauce', name: 'Mild' }]), /at least 2.*Extras/);
+  assert.equal(resolveServerItemPricing(item, [{ group: 'Sauce', name: 'Mild' }, { group: 'Extras', name: 'A' }, { group: 'Extras', name: 'B' }]).unitPrice, 108);
+  assert.equal(resolveServerItemPricing({ price: 100, modifiers: [{ name: 'Flat', price: 3 }] }, []).unitPrice, 100);
+});
+
 test('getIstDayRange produces accurate IST-to-UTC 24h day bounds', () => {
   const { startDate, endDate, dateKey } = getIstDayRange('2026-12-09');
   assert.equal(dateKey, '2026-12-09');

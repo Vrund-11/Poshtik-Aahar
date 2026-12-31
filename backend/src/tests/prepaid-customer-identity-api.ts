@@ -129,4 +129,17 @@ test('prepaid rewards and retry stay bound to the authenticated customer', async
   assert.equal(rejected.status, 400);
   assert.match((await rejected.json() as any).message, /modifier/i);
   assert.equal(await db.order.count({ where: { restaurantId: restaurant.id } }), beforeInvalid);
+
+  // A required choice must be enforced before an order or payment attempt exists.
+  await db.menuItem.update({ where: { id: item.id }, data: { modifiers: JSON.stringify([
+    { name: 'Size', required: true, minSelections: 0, options: [{ name: 'Regular', price: 0 }] },
+  ]) } });
+  const beforeAttempt = await db.paymentAttempt.count({ where: { order: { restaurantId: restaurant.id } } });
+  const missingChoice = await checkout([]);
+  assert.equal(missingChoice.status, 400);
+  assert.match((await missingChoice.json() as any).message, /select at least/i);
+  assert.equal(await db.order.count({ where: { restaurantId: restaurant.id } }), beforeInvalid);
+  assert.equal(await db.paymentAttempt.count({ where: { order: { restaurantId: restaurant.id } } }), beforeAttempt);
+  const validChoice = await checkout([{ group: 'Size', name: 'Regular', price: 0 }]);
+  assert.equal(validChoice.status, 200, JSON.stringify(await validChoice.json()));
 });

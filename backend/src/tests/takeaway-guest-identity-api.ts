@@ -108,4 +108,13 @@ test('guest takeaway contact does not claim an existing customer account', async
   assert.equal(overLimit.status, 400);
   assert.match((await overLimit.json() as any).message, /no more than 1/);
   assert.equal(await db.order.count({ where: { restaurantId: restaurant.id } }), beforeInvalid);
+  await db.menuItem.update({ where: { id: item.id }, data: { modifiers: JSON.stringify([
+    { name: 'Sauce', required: true, options: [{ name: 'Mild', price: 5 }] },
+  ]) } });
+  const missing = await place(cart([]));
+  assert.equal(missing.status, 400);
+  assert.match((await missing.json() as any).message, /at least 1/);
+  assert.equal(await db.order.count({ where: { restaurantId: restaurant.id } }), beforeInvalid);
+  const valid = await place(cart([{ group: 'Sauce', name: 'Mild', price: 0 }]));
+  assert.equal(valid.status, 200);
 });

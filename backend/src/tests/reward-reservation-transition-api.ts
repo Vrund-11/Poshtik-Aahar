@@ -90,6 +90,21 @@ test('experimental transitions settle atomically, replay safely, and fail closed
   assert.equal((await db.rewardReservation.findUniqueOrThrow({ where: { orderId: rollback.order.id } })).state, 'HELD');
   assert.equal(await db.loyaltyTransaction.count({ where: { orderId: rollback.order.id } }), 0);
 
+  // Historical redemption against any account requires reconciliation.
+  const conflictingDebit = await fixture();
+  await paid(conflictingDebit.order.id);
+  const otherCustomer = await db.customer.create({ data: {
+    name: 'Other', phone: randomUUID(), loyaltyAccount: { create: { totalPoints: 100 } },
+  }, include: { loyaltyAccount: true } });
+  await db.loyaltyTransaction.create({ data: {
+    accountId: otherCustomer.loyaltyAccount!.id, restaurantId: restaurant.id,
+    orderId: conflictingDebit.order.id, points: 80, type: 'REDEEMED',
+  } });
+  await assert.rejects(transition(conflictingDebit.order.id, 'CONSUMED'), /Existing reward debit/);
+  assert.equal((await db.rewardCode.findUniqueOrThrow({ where: { id: conflictingDebit.code.id } })).status, 'ACTIVE');
+  assert.equal(Number((await db.loyaltyAccount.findUniqueOrThrow({ where: { customerId: conflictingDebit.customer.id } })).totalPoints), 100);
+  assert.equal((await db.rewardReservation.findUniqueOrThrow({ where: { orderId: conflictingDebit.order.id } })).state, 'HELD');
+
   const uncertain = await fixture();
   await db.order.update({ where: { id: uncertain.order.id }, data: { status: 'CANCELLED' } });
   await db.paymentAttempt.create({ data: {

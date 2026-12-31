@@ -73,16 +73,19 @@ export function resolveServerItemPricing(
       if (!seen.has(key)) { seen.add(key); normalizedModifiers.push(matched); }
     }
   }
-  // Enforce explicitly configured positive integer limits. Older menus may omit
-  // them; required/minimum counts need coordinated POS and guest UX changes.
+  // Flat legacy options are not groups and have no minimum requirement.
   for (const entry of groups) {
     if (!entry || !Array.isArray(entry.options) || typeof entry.name !== 'string') continue;
-    if (!Number.isInteger(entry.maxSelections) || entry.maxSelections < 1) continue;
     const groupName = entry.name.trim().toLowerCase();
     const count = normalizedModifiers.filter((modifier) =>
       (modifier.group || '').toLowerCase() === groupName
     ).length;
-    if (count > entry.maxSelections) {
+    const minimum = Math.max(entry.required === true ? 1 : 0,
+      Number.isInteger(entry.minSelections) && entry.minSelections >= 0 ? entry.minSelections : 0);
+    if (count < minimum) {
+      throw new Error(`Select at least ${minimum} option(s) for ${entry.name}.`);
+    }
+    if (Number.isInteger(entry.maxSelections) && entry.maxSelections >= 1 && count > entry.maxSelections) {
       throw new Error(`Select no more than ${entry.maxSelections} option(s) for ${entry.name}.`);
     }
   }

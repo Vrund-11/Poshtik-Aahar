@@ -9,7 +9,7 @@
       "source_file": "playwright.config.ts",
       "source_location": "L1",
       "id": "playwright_config_ts",
-      "community": 118,
+      "community": 116,
       "norm_label": "playwright.config.ts"
     },
     {
@@ -18,7 +18,7 @@
       "source_file": "playwright.marketing.config.ts",
       "source_location": "L1",
       "id": "playwright_marketing_config_ts",
-      "community": 119,
+      "community": 117,
       "norm_label": "playwright.marketing.config.ts"
     },
     {
@@ -27,7 +27,7 @@
       "source_file": "playwright.ux.config.ts",
       "source_location": "L1",
       "id": "playwright_ux_config_ts",
-      "community": 120,
+      "community": 118,
       "norm_label": "playwright.ux.config.ts"
     },
     {
@@ -36,7 +36,7 @@
       "source_file": "apps/operations/vite.config.ts",
       "source_location": "L1",
       "id": "apps_operations_vite_config_ts",
-      "community": 121,
+      "community": 119,
       "norm_label": "vite.config.ts"
     },
     {
@@ -81,7 +81,7 @@
       "source_file": "apps/web/next-env.d.ts",
       "source_location": "L1",
       "id": "apps_web_next_env_d_ts",
-      "community": 122,
+      "community": 120,
       "norm_label": "next-env.d.ts"
     },
     {
@@ -90,7 +90,7 @@
       "source_file": "apps/web/next.config.js",
       "source_location": "L1",
       "id": "apps_web_next_config_js",
-      "community": 123,
+      "community": 121,
       "norm_label": "next.config.js"
     },
     {
@@ -99,7 +99,7 @@
       "source_file": "apps/web/postcss.config.js",
       "source_location": "L1",
       "id": "apps_web_postcss_config_js",
-      "community": 124,
+      "community": 122,
       "norm_label": "postcss.config.js"
     },
     {
@@ -108,7 +108,7 @@
       "source_file": "apps/web/tailwind.config.js",
       "source_location": "L1",
       "id": "apps_web_tailwind_config_js",
-      "community": 125,
+      "community": 123,
       "norm_label": "tailwind.config.js"
     },
     {
@@ -135,7 +135,7 @@
       "source_file": "apps/web/app/providers.tsx",
       "source_location": "L1",
       "id": "apps_web_app_providers_tsx",
-      "community": 98,
+      "community": 96,
       "norm_label": "providers.tsx"
     },
     {
@@ -144,7 +144,7 @@
       "source_file": "apps/web/app/providers.tsx",
       "source_location": "L6",
       "id": "app_providers_rootproviders",
-      "community": 98,
+      "community": 96,
       "norm_label": "rootproviders()"
     },
     {
@@ -153,7 +153,7 @@
       "source_file": "apps/web/app/robots.ts",
       "source_location": "L1",
       "id": "apps_web_app_robots_ts",
-      "community": 99,
+      "community": 97,
       "norm_label": "robots.ts"
     },
     {
@@ -162,7 +162,7 @@
       "source_file": "apps/web/app/robots.ts",
       "source_location": "L3",
       "id": "app_robots_robots",
-      "community": 99,
+      "community": 97,
       "norm_label": "robots()"
     },
     {
@@ -171,7 +171,7 @@
       "source_file": "apps/web/app/sitemap.ts",
       "source_location": "L1",
       "id": "apps_web_app_sitemap_ts",
-      "community": 100,
+      "community": 98,
       "norm_label": "sitemap.ts"
     },
     {
@@ -180,7 +180,7 @@
       "source_file": "apps/web/app/sitemap.ts",
       "source_location": "L3",
       "id": "app_sitemap_sitemap",
-      "community": 100,
+      "community": 98,
       "norm_label": "sitemap()"
     },
     {
@@ -189,7 +189,7 @@
       "source_file": "apps/web/app/(admin)/admin/layout.tsx",
       "source_location": "L1",
       "id": "apps_web_app_admin_admin_layout_tsx",
-      "community": 24,
+      "community": 21,
       "norm_label": "layout.tsx"
     },
     {
@@ -198,7 +198,7 @@
       "source_file": "apps/web/app/(admin)/admin/layout.tsx",
       "source_location": "L14",
       "id": "admin_layout_handletoggle",
-      "community": 24,
+      "community": 21,
       "norm_label": "handletoggle()"
     },
     {
@@ -207,7 +207,7 @@
       "source_file": "apps/web/app/(admin)/admin/layout.tsx",
       "source_location": "L46",
       "id": "admin_layout_isactive",
-      "community": 24,
+      "community": 21,
       "norm_label": "isactive()"
     },
     {
@@ -261,7 +261,7 @@
       "source_file": "apps/web/app/(admin)/admin/analytics/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_admin_admin_analytics_page_tsx",
-      "community": 69,
+      "community": 70,
       "norm_label": "page.tsx"
     },
     {
@@ -270,7 +270,7 @@
       "source_file": "apps/web/app/(admin)/admin/analytics/page.tsx",
       "source_location": "L29",
       "id": "analytics_page_fetchdata",
-      "community": 69,
+      "community": 70,
       "norm_label": "fetchdata()"
     },
     {
@@ -279,7 +279,7 @@
       "source_file": "apps/web/app/(admin)/admin/complaints/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_admin_admin_complaints_page_tsx",
-      "community": 25,
+      "community": 24,
       "norm_label": "page.tsx"
     },
     {
@@ -288,7 +288,7 @@
       "source_file": "apps/web/app/(pos)/owner/complaints/page.tsx",
       "source_location": "L30",
       "id": "complaints_page_fetchcomplaints",
-      "community": 25,
+      "community": 24,
       "norm_label": "fetchcomplaints()"
     },
     {
@@ -297,7 +297,7 @@
       "source_file": "apps/web/app/(admin)/admin/complaints/page.tsx",
       "source_location": "L49",
       "id": "complaints_page_urgencybadge",
-      "community": 25,
+      "community": 24,
       "norm_label": "urgencybadge()"
     },
     {
@@ -342,7 +342,7 @@
       "source_file": "apps/web/app/(admin)/admin/context/AuthContext.tsx",
       "source_location": "L1",
       "id": "apps_web_app_admin_admin_context_authcontext_tsx",
-      "community": 24,
+      "community": 21,
       "norm_label": "authcontext.tsx"
     },
     {
@@ -351,7 +351,7 @@
       "source_file": "apps/web/app/(pos)/context/AuthContext.tsx",
       "source_location": "L28",
       "id": "context_authcontext_authprovider",
-      "community": 24,
+      "community": 21,
       "norm_label": "authprovider()"
     },
     {
@@ -360,7 +360,7 @@
       "source_file": "apps/web/app/(pos)/context/AuthContext.tsx",
       "source_location": "L14",
       "id": "context_authcontext_useauth",
-      "community": 23,
+      "community": 22,
       "norm_label": "useauth()"
     },
     {
@@ -468,7 +468,7 @@
       "source_file": "apps/web/app/(admin)/admin/restaurants/setup/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_admin_admin_restaurants_setup_page_tsx",
-      "community": 12,
+      "community": 13,
       "norm_label": "page.tsx"
     },
     {
@@ -477,7 +477,7 @@
       "source_file": "apps/web/app/(admin)/admin/restaurants/setup/page.tsx",
       "source_location": "L10",
       "id": "setup_page_setuprestaurant",
-      "community": 12,
+      "community": 13,
       "norm_label": "setuprestaurant()"
     },
     {
@@ -540,7 +540,7 @@
       "source_file": "apps/web/app/(admin)/admin/settings/plans/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_admin_admin_settings_plans_page_tsx",
-      "community": 53,
+      "community": 55,
       "norm_label": "page.tsx"
     },
     {
@@ -549,7 +549,7 @@
       "source_file": "apps/web/app/(admin)/admin/settings/plans/page.tsx",
       "source_location": "L7",
       "id": "plans_page_defaultplansconfig",
-      "community": 53,
+      "community": 55,
       "norm_label": "defaultplansconfig()"
     },
     {
@@ -558,7 +558,7 @@
       "source_file": "apps/web/app/(guest)/layout.tsx",
       "source_location": "L1",
       "id": "apps_web_app_guest_layout_tsx",
-      "community": 101,
+      "community": 99,
       "norm_label": "layout.tsx"
     },
     {
@@ -567,7 +567,7 @@
       "source_file": "apps/web/app/(guest)/layout.tsx",
       "source_location": "L5",
       "id": "guest_layout_guestlayout",
-      "community": 101,
+      "community": 99,
       "norm_label": "guestlayout()"
     },
     {
@@ -576,7 +576,7 @@
       "source_file": "apps/web/app/(guest)/providers.tsx",
       "source_location": "L1",
       "id": "apps_web_app_guest_providers_tsx",
-      "community": 102,
+      "community": 100,
       "norm_label": "providers.tsx"
     },
     {
@@ -585,7 +585,7 @@
       "source_file": "apps/web/app/(guest)/providers.tsx",
       "source_location": "L8",
       "id": "guest_providers_providers",
-      "community": 102,
+      "community": 100,
       "norm_label": "providers()"
     },
     {
@@ -763,7 +763,7 @@
       "label": "quickAddKnownItems()",
       "file_type": "code",
       "source_file": "apps/web/app/(guest)/dine-in/[sessionId]/menu/page.tsx",
-      "source_location": "L176",
+      "source_location": "L179",
       "id": "menu_page_quickaddknownitems",
       "community": 1,
       "norm_label": "quickaddknownitems()"
@@ -781,7 +781,7 @@
       "label": "handleQuickService()",
       "file_type": "code",
       "source_file": "apps/web/app/(guest)/dine-in/[sessionId]/menu/page.tsx",
-      "source_location": "L215",
+      "source_location": "L227",
       "id": "menu_page_handlequickservice",
       "community": 1,
       "norm_label": "handlequickservice()"
@@ -790,7 +790,7 @@
       "label": "toggleDietaryTag()",
       "file_type": "code",
       "source_file": "apps/web/app/(guest)/dine-in/[sessionId]/menu/page.tsx",
-      "source_location": "L227",
+      "source_location": "L239",
       "id": "menu_page_toggledietarytag",
       "community": 1,
       "norm_label": "toggledietarytag()"
@@ -808,7 +808,7 @@
       "label": "computeModifiersTotal()",
       "file_type": "code",
       "source_file": "apps/web/app/(guest)/dine-in/[sessionId]/menu/page.tsx",
-      "source_location": "L246",
+      "source_location": "L258",
       "id": "menu_page_computemodifierstotal",
       "community": 1,
       "norm_label": "computemodifierstotal()"
@@ -828,7 +828,7 @@
       "source_file": "apps/web/app/(guest)/dine-in/[sessionId]/success/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_guest_dine_in_sessionid_success_page_tsx",
-      "community": 48,
+      "community": 54,
       "norm_label": "page.tsx"
     },
     {
@@ -837,7 +837,7 @@
       "source_file": "apps/web/app/(guest)/takeaway/[restaurantId]/success/page.tsx",
       "source_location": "L66",
       "id": "success_page_handlereviewsubmit",
-      "community": 48,
+      "community": 54,
       "norm_label": "handlereviewsubmit()"
     },
     {
@@ -846,7 +846,7 @@
       "source_file": "apps/web/app/(guest)/dine-in/[sessionId]/success/page.tsx",
       "source_location": "L47",
       "id": "success_page_handleclosesession",
-      "community": 48,
+      "community": 54,
       "norm_label": "handleclosesession()"
     },
     {
@@ -1161,7 +1161,7 @@
       "source_file": "apps/web/app/(guest)/orders/[id]/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_guest_orders_id_page_tsx",
-      "community": 67,
+      "community": 68,
       "norm_label": "page.tsx"
     },
     {
@@ -1170,7 +1170,7 @@
       "source_file": "apps/web/app/(guest)/orders/[id]/page.tsx",
       "source_location": "L67",
       "id": "id_page_handlereordereverything",
-      "community": 67,
+      "community": 68,
       "norm_label": "handlereordereverything()"
     },
     {
@@ -1197,7 +1197,7 @@
       "source_file": "apps/web/app/(guest)/reserve/success/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_guest_reserve_success_page_tsx",
-      "community": 12,
+      "community": 13,
       "norm_label": "page.tsx"
     },
     {
@@ -1206,7 +1206,7 @@
       "source_file": "apps/web/app/(guest)/reserve/success/page.tsx",
       "source_location": "L28",
       "id": "success_page_pollreservationstatus",
-      "community": 12,
+      "community": 13,
       "norm_label": "pollreservationstatus()"
     },
     {
@@ -1215,7 +1215,7 @@
       "source_file": "apps/web/app/(guest)/reserve/[branchId]/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_guest_reserve_branchid_page_tsx",
-      "community": 70,
+      "community": 69,
       "norm_label": "page.tsx"
     },
     {
@@ -1224,7 +1224,7 @@
       "source_file": "apps/web/app/(guest)/reserve/[branchId]/page.tsx",
       "source_location": "L72",
       "id": "branchid_page_handleconfirmreservation",
-      "community": 70,
+      "community": 69,
       "norm_label": "handleconfirmreservation()"
     },
     {
@@ -1386,7 +1386,7 @@
       "source_file": "apps/web/app/(guest)/stores/realtimeStore.ts",
       "source_location": "L1",
       "id": "apps_web_app_guest_stores_realtimestore_ts",
-      "community": 126,
+      "community": 124,
       "norm_label": "realtimestore.ts"
     },
     {
@@ -1395,7 +1395,7 @@
       "source_file": "apps/web/app/(guest)/stores/sessionStore.ts",
       "source_location": "L1",
       "id": "apps_web_app_guest_stores_sessionstore_ts",
-      "community": 127,
+      "community": 125,
       "norm_label": "sessionstore.ts"
     },
     {
@@ -1476,7 +1476,7 @@
       "source_file": "apps/web/app/(guest)/takeaway/[restaurantId]/success/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_guest_takeaway_restaurantid_success_page_tsx",
-      "community": 48,
+      "community": 13,
       "norm_label": "page.tsx"
     },
     {
@@ -1485,7 +1485,7 @@
       "source_file": "apps/web/app/(marketing)/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_marketing_page_tsx",
-      "community": 12,
+      "community": 13,
       "norm_label": "page.tsx"
     },
     {
@@ -1737,7 +1737,7 @@
       "source_file": "apps/web/app/(pos)/providers.tsx",
       "source_location": "L1",
       "id": "apps_web_app_pos_providers_tsx",
-      "community": 103,
+      "community": 101,
       "norm_label": "providers.tsx"
     },
     {
@@ -1746,7 +1746,7 @@
       "source_file": "apps/web/app/(pos)/providers.tsx",
       "source_location": "L6",
       "id": "pos_providers_providers",
-      "community": 103,
+      "community": 101,
       "norm_label": "providers()"
     },
     {
@@ -1755,7 +1755,7 @@
       "source_file": "apps/web/app/(pos)/context/AuthContext.tsx",
       "source_location": "L1",
       "id": "apps_web_app_pos_context_authcontext_tsx",
-      "community": 24,
+      "community": 21,
       "norm_label": "authcontext.tsx"
     },
     {
@@ -1800,7 +1800,7 @@
       "source_file": "apps/web/app/(pos)/hooks/useQueue.ts",
       "source_location": "L1",
       "id": "apps_web_app_pos_hooks_usequeue_ts",
-      "community": 22,
+      "community": 23,
       "norm_label": "usequeue.ts"
     },
     {
@@ -1809,7 +1809,7 @@
       "source_file": "apps/web/app/(pos)/hooks/useQueue.ts",
       "source_location": "L6",
       "id": "hooks_usequeue_usequeue",
-      "community": 22,
+      "community": 23,
       "norm_label": "usequeue()"
     },
     {
@@ -2565,7 +2565,7 @@
       "source_file": "apps/web/app/(pos)/manager/queue/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_pos_manager_queue_page_tsx",
-      "community": 22,
+      "community": 23,
       "norm_label": "page.tsx"
     },
     {
@@ -2574,7 +2574,7 @@
       "source_file": "apps/web/app/(pos)/manager/queue/page.tsx",
       "source_location": "L56",
       "id": "queue_page_handleaddguest",
-      "community": 22,
+      "community": 23,
       "norm_label": "handleaddguest()"
     },
     {
@@ -2583,7 +2583,7 @@
       "source_file": "apps/web/app/(pos)/manager/queue/page.tsx",
       "source_location": "L94",
       "id": "queue_page_handlecallguest",
-      "community": 22,
+      "community": 23,
       "norm_label": "handlecallguest()"
     },
     {
@@ -2592,7 +2592,7 @@
       "source_file": "apps/web/app/(pos)/manager/queue/page.tsx",
       "source_location": "L99",
       "id": "queue_page_handleseatguest",
-      "community": 22,
+      "community": 23,
       "norm_label": "handleseatguest()"
     },
     {
@@ -2601,7 +2601,7 @@
       "source_file": "apps/web/app/(pos)/manager/queue/page.tsx",
       "source_location": "L104",
       "id": "queue_page_getelapsedmins",
-      "community": 22,
+      "community": 23,
       "norm_label": "getelapsedmins()"
     },
     {
@@ -2691,7 +2691,7 @@
       "source_file": "apps/web/app/(pos)/owner/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_pos_owner_page_tsx",
-      "community": 12,
+      "community": 13,
       "norm_label": "page.tsx"
     },
     {
@@ -2700,7 +2700,7 @@
       "source_file": "apps/web/app/(pos)/owner/page.tsx",
       "source_location": "L41",
       "id": "owner_page_ownerdashboard",
-      "community": 12,
+      "community": 13,
       "norm_label": "ownerdashboard()"
     },
     {
@@ -2709,7 +2709,7 @@
       "source_file": "apps/web/app/(pos)/owner/analytics/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_pos_owner_analytics_page_tsx",
-      "community": 23,
+      "community": 22,
       "norm_label": "page.tsx"
     },
     {
@@ -2718,7 +2718,7 @@
       "source_file": "apps/web/app/(pos)/owner/analytics/page.tsx",
       "source_location": "L64",
       "id": "analytics_page_fetchanalytics",
-      "community": 23,
+      "community": 22,
       "norm_label": "fetchanalytics()"
     },
     {
@@ -2727,7 +2727,7 @@
       "source_file": "apps/web/app/(pos)/owner/billing/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_pos_owner_billing_page_tsx",
-      "community": 85,
+      "community": 49,
       "norm_label": "page.tsx"
     },
     {
@@ -2736,7 +2736,7 @@
       "source_file": "apps/web/app/(pos)/owner/billing/page.tsx",
       "source_location": "L13",
       "id": "billing_page_loadstatus",
-      "community": 85,
+      "community": 49,
       "norm_label": "loadstatus()"
     },
     {
@@ -2745,7 +2745,7 @@
       "source_file": "apps/web/app/(pos)/owner/billing/page.tsx",
       "source_location": "L29",
       "id": "billing_page_handleupgrade",
-      "community": 85,
+      "community": 49,
       "norm_label": "handleupgrade()"
     },
     {
@@ -2754,7 +2754,7 @@
       "source_file": "apps/web/app/(pos)/owner/billing/page.tsx",
       "source_location": "L192",
       "id": "billing_page_number",
-      "community": 21,
+      "community": 14,
       "norm_label": "number()"
     },
     {
@@ -2763,7 +2763,7 @@
       "source_file": "apps/web/app/(pos)/owner/complaints/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_pos_owner_complaints_page_tsx",
-      "community": 25,
+      "community": 24,
       "norm_label": "page.tsx"
     },
     {
@@ -2772,7 +2772,7 @@
       "source_file": "apps/web/app/(pos)/owner/complaints/page.tsx",
       "source_location": "L45",
       "id": "complaints_page_markresolved",
-      "community": 25,
+      "community": 24,
       "norm_label": "markresolved()"
     },
     {
@@ -2781,7 +2781,7 @@
       "source_file": "apps/web/app/(pos)/owner/complaints/page.tsx",
       "source_location": "L80",
       "id": "complaints_page_exportcsv",
-      "community": 25,
+      "community": 24,
       "norm_label": "exportcsv()"
     },
     {
@@ -2790,7 +2790,7 @@
       "source_file": "apps/web/app/(pos)/owner/complaints/page.tsx",
       "source_location": "L104",
       "id": "complaints_page_formatcategory",
-      "community": 25,
+      "community": 24,
       "norm_label": "formatcategory()"
     },
     {
@@ -2799,7 +2799,7 @@
       "source_file": "apps/web/app/(pos)/owner/customers/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_pos_owner_customers_page_tsx",
-      "community": 84,
+      "community": 49,
       "norm_label": "page.tsx"
     },
     {
@@ -2808,7 +2808,7 @@
       "source_file": "apps/web/app/(pos)/owner/customers/page.tsx",
       "source_location": "L20",
       "id": "customers_page_loadcustomers",
-      "community": 84,
+      "community": 49,
       "norm_label": "loadcustomers()"
     },
     {
@@ -2817,7 +2817,7 @@
       "source_file": "apps/web/app/(pos)/owner/customers/page.tsx",
       "source_location": "L49",
       "id": "customers_page_handlesaveconfig",
-      "community": 84,
+      "community": 49,
       "norm_label": "handlesaveconfig()"
     },
     {
@@ -2871,7 +2871,7 @@
       "source_file": "apps/web/app/(pos)/owner/inventory/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_pos_owner_inventory_page_tsx",
-      "community": 104,
+      "community": 102,
       "norm_label": "page.tsx"
     },
     {
@@ -2880,7 +2880,7 @@
       "source_file": "apps/web/app/(pos)/owner/inventory/page.tsx",
       "source_location": "L7",
       "id": "inventory_page_ownerinventorypage",
-      "community": 104,
+      "community": 102,
       "norm_label": "ownerinventorypage()"
     },
     {
@@ -2961,7 +2961,7 @@
       "source_file": "apps/web/app/(pos)/owner/menu/add/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_pos_owner_menu_add_page_tsx",
-      "community": 23,
+      "community": 22,
       "norm_label": "page.tsx"
     },
     {
@@ -2970,7 +2970,7 @@
       "source_file": "apps/web/app/(pos)/owner/staff/add/page.tsx",
       "source_location": "L34",
       "id": "add_page_handlesave",
-      "community": 23,
+      "community": 22,
       "norm_label": "handlesave()"
     },
     {
@@ -3006,7 +3006,7 @@
       "source_file": "apps/web/app/(pos)/owner/onboarding/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_pos_owner_onboarding_page_tsx",
-      "community": 68,
+      "community": 67,
       "norm_label": "page.tsx"
     },
     {
@@ -3015,7 +3015,7 @@
       "source_file": "apps/web/app/(pos)/owner/onboarding/page.tsx",
       "source_location": "L12",
       "id": "onboarding_page_selectedclass",
-      "community": 68,
+      "community": 67,
       "norm_label": "selectedclass()"
     },
     {
@@ -3024,7 +3024,7 @@
       "source_file": "apps/web/app/(pos)/owner/onboarding/page.tsx",
       "source_location": "L49",
       "id": "onboarding_page_choosepreset",
-      "community": 68,
+      "community": 67,
       "norm_label": "choosepreset()"
     },
     {
@@ -3033,7 +3033,7 @@
       "source_file": "apps/web/app/(pos)/owner/onboarding/page.tsx",
       "source_location": "L58",
       "id": "onboarding_page_handlesubmit",
-      "community": 68,
+      "community": 67,
       "norm_label": "handlesubmit()"
     },
     {
@@ -3042,7 +3042,7 @@
       "source_file": "apps/web/app/(pos)/owner/payment-review/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_pos_owner_payment_review_page_tsx",
-      "community": 55,
+      "community": 56,
       "norm_label": "page.tsx"
     },
     {
@@ -3051,7 +3051,7 @@
       "source_file": "apps/web/app/(pos)/owner/payment-review/page.tsx",
       "source_location": "L46",
       "id": "payment_review_page_rupees",
-      "community": 55,
+      "community": 56,
       "norm_label": "rupees()"
     },
     {
@@ -3060,7 +3060,7 @@
       "source_file": "apps/web/app/(pos)/owner/payment-review/page.tsx",
       "source_location": "L50",
       "id": "payment_review_page_eventevidence",
-      "community": 55,
+      "community": 56,
       "norm_label": "eventevidence()"
     },
     {
@@ -3069,7 +3069,7 @@
       "source_file": "apps/web/app/(pos)/owner/payment-review/page.tsx",
       "source_location": "L90",
       "id": "payment_review_page_checkprovider",
-      "community": 55,
+      "community": 56,
       "norm_label": "checkprovider()"
     },
     {
@@ -3078,7 +3078,7 @@
       "source_file": "apps/web/app/(pos)/owner/payment-review/page.tsx",
       "source_location": "L118",
       "id": "payment_review_page_recordrefund",
-      "community": 55,
+      "community": 56,
       "norm_label": "recordrefund()"
     },
     {
@@ -3132,7 +3132,7 @@
       "source_file": "apps/web/app/(pos)/owner/readiness/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_pos_owner_readiness_page_tsx",
-      "community": 12,
+      "community": 13,
       "norm_label": "page.tsx"
     },
     {
@@ -3294,7 +3294,7 @@
       "source_file": "apps/web/app/(pos)/owner/staff/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_pos_owner_staff_page_tsx",
-      "community": 54,
+      "community": 53,
       "norm_label": "page.tsx"
     },
     {
@@ -3312,7 +3312,7 @@
       "source_file": "apps/web/app/(pos)/owner/staff/page.tsx",
       "source_location": "L63",
       "id": "staff_page_applytemplate",
-      "community": 54,
+      "community": 53,
       "norm_label": "applytemplate()"
     },
     {
@@ -3321,7 +3321,7 @@
       "source_file": "apps/web/app/(pos)/owner/staff/page.tsx",
       "source_location": "L80",
       "id": "staff_page_toggleroleperm",
-      "community": 54,
+      "community": 53,
       "norm_label": "toggleroleperm()"
     },
     {
@@ -3330,7 +3330,7 @@
       "source_file": "apps/web/app/(pos)/owner/staff/page.tsx",
       "source_location": "L90",
       "id": "staff_page_savematrix",
-      "community": 54,
+      "community": 53,
       "norm_label": "savematrix()"
     },
     {
@@ -3339,7 +3339,7 @@
       "source_file": "apps/web/app/(pos)/owner/staff/page.tsx",
       "source_location": "L106",
       "id": "staff_page_savestaffoverride",
-      "community": 54,
+      "community": 53,
       "norm_label": "savestaffoverride()"
     },
     {
@@ -3348,7 +3348,7 @@
       "source_file": "apps/web/app/(pos)/owner/staff/page.tsx",
       "source_location": "L126",
       "id": "staff_page_toggleactive",
-      "community": 54,
+      "community": 53,
       "norm_label": "toggleactive()"
     },
     {
@@ -3357,7 +3357,7 @@
       "source_file": "apps/web/app/(pos)/owner/staff/add/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_pos_owner_staff_add_page_tsx",
-      "community": 23,
+      "community": 22,
       "norm_label": "page.tsx"
     },
     {
@@ -3384,7 +3384,7 @@
       "source_file": "apps/web/app/(pos)/owner/_components/BranchMenuSyncCard.tsx",
       "source_location": "L1",
       "id": "apps_web_app_pos_owner_components_branchmenusynccard_tsx",
-      "community": 105,
+      "community": 103,
       "norm_label": "branchmenusynccard.tsx"
     },
     {
@@ -3393,7 +3393,7 @@
       "source_file": "apps/web/app/(pos)/owner/_components/BranchMenuSyncCard.tsx",
       "source_location": "L73",
       "id": "components_branchmenusynccard_async",
-      "community": 105,
+      "community": 103,
       "norm_label": "async()"
     },
     {
@@ -3555,7 +3555,7 @@
       "source_file": "apps/web/app/(pos)/reset-password/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_pos_reset_password_page_tsx",
-      "community": 56,
+      "community": 57,
       "norm_label": "page.tsx"
     },
     {
@@ -3564,7 +3564,7 @@
       "source_file": "apps/web/app/(pos)/reset-password/page.tsx",
       "source_location": "L37",
       "id": "reset_password_page_handlesubmit",
-      "community": 56,
+      "community": 57,
       "norm_label": "handlesubmit()"
     },
     {
@@ -3618,7 +3618,7 @@
       "source_file": "apps/web/app/(pos)/stores/realtimeStore.ts",
       "source_location": "L1",
       "id": "apps_web_app_pos_stores_realtimestore_ts",
-      "community": 128,
+      "community": 126,
       "norm_label": "realtimestore.ts"
     },
     {
@@ -3672,7 +3672,7 @@
       "source_file": "apps/web/app/components/ui.tsx",
       "source_location": "L1",
       "id": "apps_web_app_components_ui_tsx",
-      "community": 12,
+      "community": 13,
       "norm_label": "ui.tsx"
     },
     {
@@ -3681,7 +3681,7 @@
       "source_file": "apps/web/app/components/ui.tsx",
       "source_location": "L34",
       "id": "components_ui_button",
-      "community": 12,
+      "community": 13,
       "norm_label": "button()"
     },
     {
@@ -3690,7 +3690,7 @@
       "source_file": "apps/web/app/components/ui.tsx",
       "source_location": "L68",
       "id": "components_ui_badge",
-      "community": 12,
+      "community": 13,
       "norm_label": "badge()"
     },
     {
@@ -3699,7 +3699,7 @@
       "source_file": "apps/web/app/components/ui.tsx",
       "source_location": "L84",
       "id": "components_ui_card",
-      "community": 12,
+      "community": 13,
       "norm_label": "card()"
     },
     {
@@ -3708,7 +3708,7 @@
       "source_file": "apps/web/app/offline/page.tsx",
       "source_location": "L1",
       "id": "apps_web_app_offline_page_tsx",
-      "community": 129,
+      "community": 127,
       "norm_label": "page.tsx"
     },
     {
@@ -3996,7 +3996,7 @@
       "source_file": "backend/src/lib/invoice.ts",
       "source_location": "L1",
       "id": "backend_src_lib_invoice_ts",
-      "community": 13,
+      "community": 27,
       "norm_label": "invoice.ts"
     },
     {
@@ -4005,7 +4005,7 @@
       "source_file": "backend/src/lib/invoice.ts",
       "source_location": "L11",
       "id": "lib_invoice_getindianfiscalyeartag",
-      "community": 13,
+      "community": 27,
       "norm_label": "getindianfiscalyeartag()"
     },
     {
@@ -4014,7 +4014,7 @@
       "source_file": "backend/src/lib/invoice.ts",
       "source_location": "L20",
       "id": "lib_invoice_formatinvoicenumber",
-      "community": 13,
+      "community": 27,
       "norm_label": "formatinvoicenumber()"
     },
     {
@@ -4023,7 +4023,7 @@
       "source_file": "backend/src/lib/invoice.ts",
       "source_location": "L30",
       "id": "lib_invoice_computegsttotals",
-      "community": 21,
+      "community": 14,
       "norm_label": "computegsttotals()"
     },
     {
@@ -4077,7 +4077,7 @@
       "source_file": "backend/src/lib/loyaltyEngine.ts",
       "source_location": "L1",
       "id": "backend_src_lib_loyaltyengine_ts",
-      "community": 13,
+      "community": 14,
       "norm_label": "loyaltyengine.ts"
     },
     {
@@ -4086,7 +4086,7 @@
       "source_file": "backend/src/lib/loyaltyEngine.ts",
       "source_location": "L10",
       "id": "lib_loyaltyengine_signloyaltytoken",
-      "community": 13,
+      "community": 14,
       "norm_label": "signloyaltytoken()"
     },
     {
@@ -4095,7 +4095,7 @@
       "source_file": "backend/src/lib/loyaltyEngine.ts",
       "source_location": "L22",
       "id": "lib_loyaltyengine_verifyloyaltytoken",
-      "community": 13,
+      "community": 14,
       "norm_label": "verifyloyaltytoken()"
     },
     {
@@ -4104,7 +4104,7 @@
       "source_file": "backend/src/lib/loyaltyEngine.ts",
       "source_location": "L47",
       "id": "lib_loyaltyengine_generateuniquerewardcode",
-      "community": 13,
+      "community": 14,
       "norm_label": "generateuniquerewardcode()"
     },
     {
@@ -4113,7 +4113,7 @@
       "source_file": "backend/src/lib/loyaltyEngine.ts",
       "source_location": "L70",
       "id": "lib_loyaltyengine_evaluatecheckoutrewards",
-      "community": 21,
+      "community": 14,
       "norm_label": "evaluatecheckoutrewards()"
     },
     {
@@ -4122,7 +4122,7 @@
       "source_file": "backend/src/lib/loyaltyEngine.ts",
       "source_location": "L243",
       "id": "lib_loyaltyengine_completeorderloyaltyrewards",
-      "community": 13,
+      "community": 14,
       "norm_label": "completeorderloyaltyrewards()"
     },
     {
@@ -4158,7 +4158,7 @@
       "source_file": "backend/src/lib/offerEngine.ts",
       "source_location": "L57",
       "id": "lib_offerengine_evaluateactiveoffers",
-      "community": 21,
+      "community": 14,
       "norm_label": "evaluateactiveoffers()"
     },
     {
@@ -4194,7 +4194,7 @@
       "source_file": "backend/src/lib/pricing.ts",
       "source_location": "L1",
       "id": "backend_src_lib_pricing_ts",
-      "community": 13,
+      "community": 27,
       "norm_label": "pricing.ts"
     },
     {
@@ -4203,7 +4203,7 @@
       "source_file": "backend/src/lib/pricing.ts",
       "source_location": "L8",
       "id": "lib_pricing_resolveserveritempricing",
-      "community": 13,
+      "community": 27,
       "norm_label": "resolveserveritempricing()"
     },
     {
@@ -4212,7 +4212,7 @@
       "source_file": "backend/src/lib/push.ts",
       "source_location": "L1",
       "id": "backend_src_lib_push_ts",
-      "community": 15,
+      "community": 12,
       "norm_label": "push.ts"
     },
     {
@@ -4221,7 +4221,7 @@
       "source_file": "backend/src/lib/push.ts",
       "source_location": "L15",
       "id": "lib_push_getpublicvapidkey",
-      "community": 15,
+      "community": 12,
       "norm_label": "getpublicvapidkey()"
     },
     {
@@ -4230,7 +4230,7 @@
       "source_file": "backend/src/lib/push.ts",
       "source_location": "L19",
       "id": "lib_push_sendpushtorestaurantstaff",
-      "community": 15,
+      "community": 12,
       "norm_label": "sendpushtorestaurantstaff()"
     },
     {
@@ -4284,7 +4284,7 @@
       "source_file": "backend/src/lib/rewardEvaluationError.ts",
       "source_location": "L1",
       "id": "backend_src_lib_rewardevaluationerror_ts",
-      "community": 49,
+      "community": 48,
       "norm_label": "rewardevaluationerror.ts"
     },
     {
@@ -4293,7 +4293,7 @@
       "source_file": "backend/src/lib/rewardEvaluationError.ts",
       "source_location": "L2",
       "id": "lib_rewardevaluationerror_rewardevaluationerror",
-      "community": 49,
+      "community": 48,
       "norm_label": "rewardevaluationerror"
     },
     {
@@ -4302,7 +4302,7 @@
       "source_file": "backend/src/lib/rewardEvaluationError.ts",
       "source_location": "L3",
       "id": "lib_rewardevaluationerror_rewardevaluationerror_constructor",
-      "community": 49,
+      "community": 48,
       "norm_label": ".constructor()"
     },
     {
@@ -4482,7 +4482,7 @@
       "source_file": "backend/src/middleware/error.ts",
       "source_location": "L1",
       "id": "backend_src_middleware_error_ts",
-      "community": 49,
+      "community": 48,
       "norm_label": "error.ts"
     },
     {
@@ -4491,7 +4491,7 @@
       "source_file": "backend/src/middleware/error.ts",
       "source_location": "L5",
       "id": "middleware_error_errorhandler",
-      "community": 49,
+      "community": 48,
       "norm_label": "errorhandler()"
     },
     {
@@ -4725,7 +4725,7 @@
       "source_file": "backend/src/modules/crm/crm.controller.ts",
       "source_location": "L11",
       "id": "crm_crm_controller_resolvecustomertier",
-      "community": 21,
+      "community": 14,
       "norm_label": "resolvecustomertier()"
     },
     {
@@ -4887,7 +4887,7 @@
       "source_file": "backend/src/modules/menu/menu.controller.ts",
       "source_location": "L1",
       "id": "backend_src_modules_menu_menu_controller_ts",
-      "community": 130,
+      "community": 128,
       "norm_label": "menu.controller.ts"
     },
     {
@@ -5211,7 +5211,7 @@
       "source_file": "backend/src/modules/order/order.service.ts",
       "source_location": "L1",
       "id": "backend_src_modules_order_order_service_ts",
-      "community": 15,
+      "community": 12,
       "norm_label": "order.service.ts"
     },
     {
@@ -5220,7 +5220,7 @@
       "source_file": "backend/src/modules/order/order.service.ts",
       "source_location": "L8",
       "id": "order_order_service_sanitizeorder",
-      "community": 15,
+      "community": 12,
       "norm_label": "sanitizeorder()"
     },
     {
@@ -5229,7 +5229,7 @@
       "source_file": "backend/src/modules/order/order.service.ts",
       "source_location": "L30",
       "id": "order_order_service_orderservice",
-      "community": 15,
+      "community": 12,
       "norm_label": "orderservice"
     },
     {
@@ -5238,7 +5238,7 @@
       "source_file": "backend/src/modules/order/order.service.ts",
       "source_location": "L31",
       "id": "order_order_service_orderservice_verifystaffmember",
-      "community": 15,
+      "community": 12,
       "norm_label": ".verifystaffmember()"
     },
     {
@@ -5247,7 +5247,7 @@
       "source_file": "backend/src/modules/order/order.service.ts",
       "source_location": "L36",
       "id": "order_order_service_orderservice_placeorder",
-      "community": 15,
+      "community": 12,
       "norm_label": ".placeorder()"
     },
     {
@@ -5256,7 +5256,7 @@
       "source_file": "backend/src/modules/order/order.service.ts",
       "source_location": "L163",
       "id": "order_order_service_orderservice_placecounterorder",
-      "community": 15,
+      "community": 12,
       "norm_label": ".placecounterorder()"
     },
     {
@@ -5265,7 +5265,7 @@
       "source_file": "backend/src/modules/order/order.service.ts",
       "source_location": "L381",
       "id": "order_order_service_orderservice_voidorder",
-      "community": 15,
+      "community": 12,
       "norm_label": ".voidorder()"
     },
     {
@@ -5274,7 +5274,7 @@
       "source_file": "backend/src/modules/order/order.service.ts",
       "source_location": "L423",
       "id": "order_order_service_orderservice_updateorderstatus",
-      "community": 15,
+      "community": 12,
       "norm_label": ".updateorderstatus()"
     },
     {
@@ -5283,7 +5283,7 @@
       "source_file": "backend/src/modules/order/order.service.ts",
       "source_location": "L478",
       "id": "order_order_service_orderservice_getrestaurantactiveorders",
-      "community": 15,
+      "community": 12,
       "norm_label": ".getrestaurantactiveorders()"
     },
     {
@@ -5292,7 +5292,7 @@
       "source_file": "backend/src/modules/order/order.service.ts",
       "source_location": "L488",
       "id": "order_order_service_orderservice_getcustomerorderhistory",
-      "community": 15,
+      "community": 12,
       "norm_label": ".getcustomerorderhistory()"
     },
     {
@@ -5301,7 +5301,7 @@
       "source_file": "backend/src/modules/order/order.service.ts",
       "source_location": "L507",
       "id": "order_order_service_orderservice_getorderdetails",
-      "community": 15,
+      "community": 12,
       "norm_label": ".getorderdetails()"
     },
     {
@@ -5310,7 +5310,7 @@
       "source_file": "backend/src/modules/order/order.service.ts",
       "source_location": "L531",
       "id": "order_order_service_orderservice_getorderupsellprompts",
-      "community": 15,
+      "community": 12,
       "norm_label": ".getorderupsellprompts()"
     },
     {
@@ -5472,7 +5472,7 @@
       "source_file": "backend/src/modules/owner/onboarding.read-model.ts",
       "source_location": "L1",
       "id": "backend_src_modules_owner_onboarding_read_model_ts",
-      "community": 26,
+      "community": 25,
       "norm_label": "onboarding.read-model.ts"
     },
     {
@@ -5481,7 +5481,7 @@
       "source_file": "backend/src/modules/owner/onboarding.read-model.ts",
       "source_location": "L26",
       "id": "owner_onboarding_read_model_readinessfromfacts",
-      "community": 26,
+      "community": 25,
       "norm_label": "readinessfromfacts()"
     },
     {
@@ -5490,7 +5490,7 @@
       "source_file": "backend/src/modules/owner/onboarding.read-model.ts",
       "source_location": "L34",
       "id": "owner_onboarding_read_model_getonboardingreadinesssinglequery",
-      "community": 26,
+      "community": 25,
       "norm_label": "getonboardingreadinesssinglequery()"
     },
     {
@@ -5499,7 +5499,7 @@
       "source_file": "backend/src/modules/owner/onboarding.service.ts",
       "source_location": "L1",
       "id": "backend_src_modules_owner_onboarding_service_ts",
-      "community": 26,
+      "community": 25,
       "norm_label": "onboarding.service.ts"
     },
     {
@@ -5508,7 +5508,7 @@
       "source_file": "backend/src/modules/owner/onboarding.service.ts",
       "source_location": "L6",
       "id": "owner_onboarding_service_getonboardingreadinesslegacy",
-      "community": 26,
+      "community": 25,
       "norm_label": "getonboardingreadinesslegacy()"
     },
     {
@@ -5526,7 +5526,7 @@
       "source_file": "backend/src/modules/owner/owner.controller.ts",
       "source_location": "L83",
       "id": "owner_owner_controller_hasperm",
-      "community": 57,
+      "community": 12,
       "norm_label": "hasperm()"
     },
     {
@@ -5994,7 +5994,7 @@
       "source_file": "backend/src/modules/queue/queue.controller.ts",
       "source_location": "L17",
       "id": "queue_queue_controller_verifybranchownership",
-      "community": 57,
+      "community": 12,
       "norm_label": "verifybranchownership()"
     },
     {
@@ -6138,7 +6138,7 @@
       "source_file": "backend/src/modules/table/prepaid-reconciliation.service.ts",
       "source_location": "L1",
       "id": "backend_src_modules_table_prepaid_reconciliation_service_ts",
-      "community": 106,
+      "community": 104,
       "norm_label": "prepaid-reconciliation.service.ts"
     },
     {
@@ -6147,7 +6147,7 @@
       "source_file": "backend/src/modules/table/prepaid-reconciliation.service.ts",
       "source_location": "L9",
       "id": "table_prepaid_reconciliation_service_reconcilehistoricalprepaid",
-      "community": 106,
+      "community": 104,
       "norm_label": "reconcilehistoricalprepaid()"
     },
     {
@@ -6174,7 +6174,7 @@
       "source_file": "backend/src/modules/table/table.repository.ts",
       "source_location": "L1",
       "id": "backend_src_modules_table_table_repository_ts",
-      "community": 13,
+      "community": 27,
       "norm_label": "table.repository.ts"
     },
     {
@@ -6183,7 +6183,7 @@
       "source_file": "backend/src/modules/table/table.repository.ts",
       "source_location": "L17",
       "id": "table_table_repository_refundhasrecognizedsale",
-      "community": 13,
+      "community": 27,
       "norm_label": "refundhasrecognizedsale()"
     },
     {
@@ -6192,7 +6192,7 @@
       "source_file": "backend/src/modules/table/table.repository.ts",
       "source_location": "L26",
       "id": "table_table_repository_refundislatecapture",
-      "community": 13,
+      "community": 27,
       "norm_label": "refundislatecapture()"
     },
     {
@@ -6471,7 +6471,7 @@
       "source_file": "backend/src/modules/table/table.service.ts",
       "source_location": "L1",
       "id": "backend_src_modules_table_table_service_ts",
-      "community": 21,
+      "community": 14,
       "norm_label": "table.service.ts"
     },
     {
@@ -6480,7 +6480,7 @@
       "source_file": "backend/src/modules/table/table.service.ts",
       "source_location": "L18",
       "id": "table_table_service_buildthreecodes",
-      "community": 14,
+      "community": 15,
       "norm_label": "buildthreecodes()"
     },
     {
@@ -6489,7 +6489,7 @@
       "source_file": "backend/src/modules/table/table.service.ts",
       "source_location": "L30",
       "id": "table_table_service_calculatetablebill",
-      "community": 21,
+      "community": 14,
       "norm_label": "calculatetablebill()"
     },
     {
@@ -6498,7 +6498,7 @@
       "source_file": "backend/src/modules/table/table.service.ts",
       "source_location": "L81",
       "id": "table_table_service_tableservice",
-      "community": 14,
+      "community": 15,
       "norm_label": "tableservice"
     },
     {
@@ -6507,7 +6507,7 @@
       "source_file": "backend/src/modules/table/table.service.ts",
       "source_location": "L82",
       "id": "table_table_service_tableservice_assertstaffforrestaurant",
-      "community": 14,
+      "community": 15,
       "norm_label": ".assertstaffforrestaurant()"
     },
     {
@@ -6516,7 +6516,7 @@
       "source_file": "backend/src/modules/table/table.service.ts",
       "source_location": "L109",
       "id": "table_table_service_tableservice_assertsessionaccess",
-      "community": 14,
+      "community": 15,
       "norm_label": ".assertsessionaccess()"
     },
     {
@@ -6525,7 +6525,7 @@
       "source_file": "backend/src/modules/table/table.service.ts",
       "source_location": "L131",
       "id": "table_table_service_tableservice_initiatesession",
-      "community": 14,
+      "community": 15,
       "norm_label": ".initiatesession()"
     },
     {
@@ -6543,7 +6543,7 @@
       "source_file": "backend/src/modules/table/table.service.ts",
       "source_location": "L362",
       "id": "table_table_service_tableservice_regenerateverifycode",
-      "community": 14,
+      "community": 15,
       "norm_label": ".regenerateverifycode()"
     },
     {
@@ -6552,7 +6552,7 @@
       "source_file": "backend/src/modules/table/table.service.ts",
       "source_location": "L396",
       "id": "table_table_service_tableservice_attachguestprofile",
-      "community": 14,
+      "community": 15,
       "norm_label": ".attachguestprofile()"
     },
     {
@@ -6561,7 +6561,7 @@
       "source_file": "backend/src/modules/table/table.service.ts",
       "source_location": "L423",
       "id": "table_table_service_tableservice_getpendingverifications",
-      "community": 14,
+      "community": 15,
       "norm_label": ".getpendingverifications()"
     },
     {
@@ -6570,7 +6570,7 @@
       "source_file": "backend/src/modules/table/table.service.ts",
       "source_location": "L437",
       "id": "table_table_service_tableservice_getsessiondetails",
-      "community": 21,
+      "community": 14,
       "norm_label": ".getsessiondetails()"
     },
     {
@@ -6579,7 +6579,7 @@
       "source_file": "backend/src/modules/table/table.service.ts",
       "source_location": "L496",
       "id": "table_table_service_tableservice_getpublicbill",
-      "community": 13,
+      "community": 14,
       "norm_label": ".getpublicbill()"
     },
     {
@@ -6588,7 +6588,7 @@
       "source_file": "backend/src/modules/table/table.service.ts",
       "source_location": "L665",
       "id": "table_table_service_tableservice_createservicerequest",
-      "community": 14,
+      "community": 15,
       "norm_label": ".createservicerequest()"
     },
     {
@@ -6597,7 +6597,7 @@
       "source_file": "backend/src/modules/table/table.service.ts",
       "source_location": "L704",
       "id": "table_table_service_tableservice_getpendingservicerequests",
-      "community": 14,
+      "community": 15,
       "norm_label": ".getpendingservicerequests()"
     },
     {
@@ -6606,7 +6606,7 @@
       "source_file": "backend/src/modules/table/table.service.ts",
       "source_location": "L709",
       "id": "table_table_service_tableservice_resolveservicerequest",
-      "community": 14,
+      "community": 15,
       "norm_label": ".resolveservicerequest()"
     },
     {
@@ -6615,7 +6615,7 @@
       "source_file": "backend/src/modules/table/table.service.ts",
       "source_location": "L734",
       "id": "table_table_service_tableservice_requestbill",
-      "community": 21,
+      "community": 15,
       "norm_label": ".requestbill()"
     },
     {
@@ -6624,7 +6624,7 @@
       "source_file": "backend/src/modules/table/table.service.ts",
       "source_location": "L765",
       "id": "table_table_service_tableservice_claimpayment",
-      "community": 14,
+      "community": 15,
       "norm_label": ".claimpayment()"
     },
     {
@@ -6633,7 +6633,7 @@
       "source_file": "backend/src/modules/table/table.service.ts",
       "source_location": "L790",
       "id": "table_table_service_tableservice_transfertable",
-      "community": 14,
+      "community": 15,
       "norm_label": ".transfertable()"
     },
     {
@@ -6642,7 +6642,7 @@
       "source_file": "backend/src/modules/table/table.service.ts",
       "source_location": "L836",
       "id": "table_table_service_tableservice_mergetables",
-      "community": 14,
+      "community": 15,
       "norm_label": ".mergetables()"
     },
     {
@@ -6651,7 +6651,7 @@
       "source_file": "backend/src/modules/table/table.service.ts",
       "source_location": "L878",
       "id": "table_table_service_tableservice_confirmpayment",
-      "community": 21,
+      "community": 14,
       "norm_label": ".confirmpayment()"
     },
     {
@@ -6660,7 +6660,7 @@
       "source_file": "backend/src/modules/table/table.service.ts",
       "source_location": "L1084",
       "id": "table_table_service_tableservice_getactivetablesession",
-      "community": 14,
+      "community": 15,
       "norm_label": ".getactivetablesession()"
     },
     {
@@ -6669,7 +6669,7 @@
       "source_file": "backend/src/modules/table/table.service.ts",
       "source_location": "L1097",
       "id": "table_table_service_tableservice_getdailyzreport",
-      "community": 14,
+      "community": 15,
       "norm_label": ".getdailyzreport()"
     },
     {
@@ -6705,7 +6705,7 @@
       "source_file": "backend/src/modules/takeaway/takeaway.controller.ts",
       "source_location": "L48",
       "id": "takeaway_takeaway_controller_verifystaffforrestaurant",
-      "community": 57,
+      "community": 12,
       "norm_label": "verifystaffforrestaurant()"
     },
     {
@@ -6759,7 +6759,7 @@
       "source_file": "backend/src/tests/guest-loyalty-unit.ts",
       "source_location": "L1",
       "id": "backend_src_tests_guest_loyalty_unit_ts",
-      "community": 13,
+      "community": 14,
       "norm_label": "guest-loyalty-unit.ts"
     },
     {
@@ -6768,7 +6768,7 @@
       "source_file": "backend/src/tests/guest-profile-name-api.ts",
       "source_location": "L1",
       "id": "backend_src_tests_guest_profile_name_api_ts",
-      "community": 131,
+      "community": 129,
       "norm_label": "guest-profile-name-api.ts"
     },
     {
@@ -6849,7 +6849,7 @@
       "source_file": "backend/src/tests/inventory-tenancy-unit.ts",
       "source_location": "L1",
       "id": "backend_src_tests_inventory_tenancy_unit_ts",
-      "community": 89,
+      "community": 88,
       "norm_label": "inventory-tenancy-unit.ts"
     },
     {
@@ -6858,7 +6858,7 @@
       "source_file": "backend/src/tests/inventory-tenancy-unit.ts",
       "source_location": "L10",
       "id": "tests_inventory_tenancy_unit_stub",
-      "community": 89,
+      "community": 88,
       "norm_label": "stub()"
     },
     {
@@ -6867,7 +6867,7 @@
       "source_file": "backend/src/tests/inventory-tenancy-unit.ts",
       "source_location": "L17",
       "id": "tests_inventory_tenancy_unit_fixture",
-      "community": 89,
+      "community": 88,
       "norm_label": "fixture()"
     },
     {
@@ -6894,7 +6894,7 @@
       "source_file": "backend/src/tests/loyalty-cross-path-wallet-api.ts",
       "source_location": "L1",
       "id": "backend_src_tests_loyalty_cross_path_wallet_api_ts",
-      "community": 88,
+      "community": 89,
       "norm_label": "loyalty-cross-path-wallet-api.ts"
     },
     {
@@ -6903,7 +6903,7 @@
       "source_file": "backend/src/tests/loyalty-cross-path-wallet-api.ts",
       "source_location": "L48",
       "id": "tests_loyalty_cross_path_wallet_api_placetakeaway",
-      "community": 88,
+      "community": 89,
       "norm_label": "placetakeaway()"
     },
     {
@@ -6912,7 +6912,7 @@
       "source_file": "backend/src/tests/loyalty-cross-path-wallet-api.ts",
       "source_location": "L100",
       "id": "tests_loyalty_cross_path_wallet_api_reject",
-      "community": 88,
+      "community": 89,
       "norm_label": "reject()"
     },
     {
@@ -6939,7 +6939,7 @@
       "source_file": "backend/src/tests/loyalty-settlement-concurrency-api.ts",
       "source_location": "L1",
       "id": "backend_src_tests_loyalty_settlement_concurrency_api_ts",
-      "community": 107,
+      "community": 105,
       "norm_label": "loyalty-settlement-concurrency-api.ts"
     },
     {
@@ -6948,7 +6948,7 @@
       "source_file": "backend/src/tests/loyalty-settlement-concurrency-api.ts",
       "source_location": "L169",
       "id": "tests_loyalty_settlement_concurrency_api_settle",
-      "community": 107,
+      "community": 105,
       "norm_label": "settle()"
     },
     {
@@ -6957,7 +6957,7 @@
       "source_file": "backend/src/tests/offer-settlement-count-api.ts",
       "source_location": "L1",
       "id": "backend_src_tests_offer_settlement_count_api_ts",
-      "community": 132,
+      "community": 130,
       "norm_label": "offer-settlement-count-api.ts"
     },
     {
@@ -6966,7 +6966,7 @@
       "source_file": "backend/src/tests/oneshot-ticket-memory-unit.ts",
       "source_location": "L1",
       "id": "backend_src_tests_oneshot_ticket_memory_unit_ts",
-      "community": 133,
+      "community": 131,
       "norm_label": "oneshot-ticket-memory-unit.ts"
     },
     {
@@ -6975,7 +6975,7 @@
       "source_file": "backend/src/tests/oneshot-ticket-redis-integration.ts",
       "source_location": "L1",
       "id": "backend_src_tests_oneshot_ticket_redis_integration_ts",
-      "community": 134,
+      "community": 132,
       "norm_label": "oneshot-ticket-redis-integration.ts"
     },
     {
@@ -6984,7 +6984,7 @@
       "source_file": "backend/src/tests/oneshot-ticket-unavailable-unit.ts",
       "source_location": "L1",
       "id": "backend_src_tests_oneshot_ticket_unavailable_unit_ts",
-      "community": 135,
+      "community": 133,
       "norm_label": "oneshot-ticket-unavailable-unit.ts"
     },
     {
@@ -6993,7 +6993,7 @@
       "source_file": "backend/src/tests/order-pending-gate-api.ts",
       "source_location": "L1",
       "id": "backend_src_tests_order_pending_gate_api_ts",
-      "community": 136,
+      "community": 134,
       "norm_label": "order-pending-gate-api.ts"
     },
     {
@@ -7110,7 +7110,7 @@
       "source_file": "backend/src/tests/payment-refunds-api.ts",
       "source_location": "L52",
       "id": "tests_payment_refunds_api_makeorder",
-      "community": 27,
+      "community": 26,
       "norm_label": "makeorder()"
     },
     {
@@ -7272,7 +7272,7 @@
       "source_file": "backend/src/tests/payment-review-api.ts",
       "source_location": "L96",
       "id": "tests_payment_review_api_check",
-      "community": 26,
+      "community": 25,
       "norm_label": "check()"
     },
     {
@@ -7308,7 +7308,7 @@
       "source_file": "backend/src/tests/pos-guest-identity-api.ts",
       "source_location": "L1",
       "id": "backend_src_tests_pos_guest_identity_api_ts",
-      "community": 137,
+      "community": 135,
       "norm_label": "pos-guest-identity-api.ts"
     },
     {
@@ -7317,7 +7317,7 @@
       "source_file": "backend/src/tests/prepaid-customer-identity-api.ts",
       "source_location": "L1",
       "id": "backend_src_tests_prepaid_customer_identity_api_ts",
-      "community": 90,
+      "community": 85,
       "norm_label": "prepaid-customer-identity-api.ts"
     },
     {
@@ -7326,7 +7326,7 @@
       "source_file": "backend/src/tests/prepaid-customer-identity-api.ts",
       "source_location": "L18",
       "id": "tests_prepaid_customer_identity_api_phone",
-      "community": 90,
+      "community": 85,
       "norm_label": "phone()"
     },
     {
@@ -7335,7 +7335,7 @@
       "source_file": "backend/src/tests/prepaid-customer-identity-api.ts",
       "source_location": "L115",
       "id": "tests_prepaid_customer_identity_api_checkout",
-      "community": 90,
+      "community": 85,
       "norm_label": "checkout()"
     },
     {
@@ -7344,7 +7344,7 @@
       "source_file": "backend/src/tests/prepaid-table-api.ts",
       "source_location": "L1",
       "id": "backend_src_tests_prepaid_table_api_ts",
-      "community": 86,
+      "community": 84,
       "norm_label": "prepaid-table-api.ts"
     },
     {
@@ -7353,7 +7353,7 @@
       "source_file": "backend/src/tests/prepaid-table-api.ts",
       "source_location": "L46",
       "id": "tests_prepaid_table_api_fixture",
-      "community": 86,
+      "community": 84,
       "norm_label": "fixture()"
     },
     {
@@ -7362,7 +7362,7 @@
       "source_file": "backend/src/tests/prepaid-table-api.ts",
       "source_location": "L65",
       "id": "tests_prepaid_table_api_placetableround",
-      "community": 86,
+      "community": 84,
       "norm_label": "placetableround()"
     },
     {
@@ -7371,7 +7371,7 @@
       "source_file": "backend/src/tests/prepaid-wallet-race-api.ts",
       "source_location": "L1",
       "id": "backend_src_tests_prepaid_wallet_race_api_ts",
-      "community": 138,
+      "community": 136,
       "norm_label": "prepaid-wallet-race-api.ts"
     },
     {
@@ -7380,7 +7380,7 @@
       "source_file": "backend/src/tests/qr-guest-identity-api.ts",
       "source_location": "L1",
       "id": "backend_src_tests_qr_guest_identity_api_ts",
-      "community": 139,
+      "community": 137,
       "norm_label": "qr-guest-identity-api.ts"
     },
     {
@@ -7407,7 +7407,7 @@
       "source_file": "backend/src/tests/reward-evaluation-safety-api.ts",
       "source_location": "L1",
       "id": "backend_src_tests_reward_evaluation_safety_api_ts",
-      "community": 49,
+      "community": 48,
       "norm_label": "reward-evaluation-safety-api.ts"
     },
     {
@@ -7479,7 +7479,7 @@
       "source_file": "backend/src/tests/saas-billing-gate-api.ts",
       "source_location": "L1",
       "id": "backend_src_tests_saas_billing_gate_api_ts",
-      "community": 108,
+      "community": 106,
       "norm_label": "saas-billing-gate-api.ts"
     },
     {
@@ -7488,7 +7488,7 @@
       "source_file": "backend/src/tests/saas-billing-gate-api.ts",
       "source_location": "L47",
       "id": "tests_saas_billing_gate_api_verify",
-      "community": 108,
+      "community": 106,
       "norm_label": "verify()"
     },
     {
@@ -7497,7 +7497,7 @@
       "source_file": "backend/src/tests/settlement-replay-auth-api.ts",
       "source_location": "L1",
       "id": "backend_src_tests_settlement_replay_auth_api_ts",
-      "community": 109,
+      "community": 107,
       "norm_label": "settlement-replay-auth-api.ts"
     },
     {
@@ -7506,7 +7506,7 @@
       "source_file": "backend/src/tests/settlement-replay-auth-api.ts",
       "source_location": "L14",
       "id": "tests_settlement_replay_auth_api_fixture",
-      "community": 109,
+      "community": 107,
       "norm_label": "fixture()"
     },
     {
@@ -7578,7 +7578,7 @@
       "source_file": "backend/src/tests/table-offer-accounting-api.ts",
       "source_location": "L1",
       "id": "backend_src_tests_table_offer_accounting_api_ts",
-      "community": 110,
+      "community": 108,
       "norm_label": "table-offer-accounting-api.ts"
     },
     {
@@ -7587,7 +7587,7 @@
       "source_file": "backend/src/tests/table-offer-accounting-api.ts",
       "source_location": "L15",
       "id": "tests_table_offer_accounting_api_fixture",
-      "community": 110,
+      "community": 108,
       "norm_label": "fixture()"
     },
     {
@@ -7596,7 +7596,7 @@
       "source_file": "backend/src/tests/table-reset-race-api.ts",
       "source_location": "L1",
       "id": "backend_src_tests_table_reset_race_api_ts",
-      "community": 91,
+      "community": 86,
       "norm_label": "table-reset-race-api.ts"
     },
     {
@@ -7605,7 +7605,7 @@
       "source_file": "backend/src/tests/table-reset-race-api.ts",
       "source_location": "L49",
       "id": "tests_table_reset_race_api_reset",
-      "community": 91,
+      "community": 86,
       "norm_label": "reset()"
     },
     {
@@ -7614,7 +7614,7 @@
       "source_file": "backend/src/tests/table-reset-race-api.ts",
       "source_location": "L50",
       "id": "tests_table_reset_race_api_place",
-      "community": 91,
+      "community": 86,
       "norm_label": "place()"
     },
     {
@@ -7641,7 +7641,7 @@
       "source_file": "backend/src/tests/takeaway-guest-identity-api.ts",
       "source_location": "L1",
       "id": "backend_src_tests_takeaway_guest_identity_api_ts",
-      "community": 87,
+      "community": 16,
       "norm_label": "takeaway-guest-identity-api.ts"
     },
     {
@@ -7650,7 +7650,7 @@
       "source_file": "backend/src/tests/takeaway-guest-identity-api.ts",
       "source_location": "L29",
       "id": "tests_takeaway_guest_identity_api_place",
-      "community": 87,
+      "community": 16,
       "norm_label": "place()"
     },
     {
@@ -7659,7 +7659,7 @@
       "source_file": "backend/src/tests/takeaway-guest-identity-api.ts",
       "source_location": "L86",
       "id": "tests_takeaway_guest_identity_api_cart",
-      "community": 87,
+      "community": 16,
       "norm_label": "cart()"
     },
     {
@@ -7668,7 +7668,7 @@
       "source_file": "backend/src/tests/v2-provisioning.ts",
       "source_location": "L1",
       "id": "backend_src_tests_v2_provisioning_ts",
-      "community": 16,
+      "community": 87,
       "norm_label": "v2-provisioning.ts"
     },
     {
@@ -7677,7 +7677,7 @@
       "source_file": "backend/src/tests/v2-provisioning.ts",
       "source_location": "L9",
       "id": "tests_v2_provisioning_req",
-      "community": 16,
+      "community": 87,
       "norm_label": "req()"
     },
     {
@@ -7686,7 +7686,7 @@
       "source_file": "backend/src/tests/v2-provisioning.ts",
       "source_location": "L13",
       "id": "tests_v2_provisioning_run",
-      "community": 16,
+      "community": 87,
       "norm_label": "run()"
     },
     {
@@ -7722,7 +7722,7 @@
       "source_file": "backend/src/tests/v3-unit.ts",
       "source_location": "L1",
       "id": "backend_src_tests_v3_unit_ts",
-      "community": 13,
+      "community": 27,
       "norm_label": "v3-unit.ts"
     },
     {
@@ -7731,7 +7731,7 @@
       "source_file": "backend/src/tests/v3-unit.ts",
       "source_location": "L238",
       "id": "tests_v3_unit_option",
-      "community": 13,
+      "community": 27,
       "norm_label": "option()"
     },
     {
@@ -7740,7 +7740,7 @@
       "source_file": "experiments/rust-order/contract.test.ts",
       "source_location": "L1",
       "id": "experiments_rust_order_contract_test_ts",
-      "community": 92,
+      "community": 90,
       "norm_label": "contract.test.ts"
     },
     {
@@ -7749,7 +7749,7 @@
       "source_file": "experiments/rust-order/contract.test.ts",
       "source_location": "L37",
       "id": "rust_order_contract_test_key",
-      "community": 92,
+      "community": 90,
       "norm_label": "key()"
     },
     {
@@ -7758,7 +7758,7 @@
       "source_file": "experiments/rust-order/contract.test.ts",
       "source_location": "L38",
       "id": "rust_order_contract_test_place",
-      "community": 92,
+      "community": 90,
       "norm_label": "place()"
     },
     {
@@ -7767,7 +7767,7 @@
       "source_file": "experiments/rust-order/parity.ts",
       "source_location": "L1",
       "id": "experiments_rust_order_parity_ts",
-      "community": 27,
+      "community": 26,
       "norm_label": "parity.ts"
     },
     {
@@ -7776,7 +7776,7 @@
       "source_file": "experiments/rust-order/parity.ts",
       "source_location": "L11",
       "id": "rust_order_parity_main",
-      "community": 27,
+      "community": 26,
       "norm_label": "main()"
     },
     {
@@ -7830,7 +7830,7 @@
       "source_file": "experiments/rust-readiness/compare.mjs",
       "source_location": "L1",
       "id": "experiments_rust_readiness_compare_mjs",
-      "community": 27,
+      "community": 26,
       "norm_label": "compare.mjs"
     },
     {
@@ -7839,7 +7839,7 @@
       "source_file": "experiments/rust-readiness/compare.mjs",
       "source_location": "L8",
       "id": "rust_readiness_compare_get",
-      "community": 27,
+      "community": 26,
       "norm_label": "get()"
     },
     {
@@ -7848,7 +7848,7 @@
       "source_file": "experiments/rust-readiness/compare.mjs",
       "source_location": "L13",
       "id": "rust_readiness_compare_ready",
-      "community": 27,
+      "community": 26,
       "norm_label": "ready()"
     },
     {
@@ -7857,7 +7857,7 @@
       "source_file": "experiments/rust-readiness/compare.mjs",
       "source_location": "L19",
       "id": "rust_readiness_compare_percentile",
-      "community": 27,
+      "community": 26,
       "norm_label": "percentile()"
     },
     {
@@ -7866,7 +7866,7 @@
       "source_file": "experiments/rust-readiness/compare.mjs",
       "source_location": "L20",
       "id": "rust_readiness_compare_usage",
-      "community": 27,
+      "community": 26,
       "norm_label": "usage()"
     },
     {
@@ -7875,7 +7875,7 @@
       "source_file": "experiments/rust-readiness/compare.mjs",
       "source_location": "L31",
       "id": "rust_readiness_compare_sample",
-      "community": 27,
+      "community": 26,
       "norm_label": "sample()"
     },
     {
@@ -7884,7 +7884,7 @@
       "source_file": "experiments/rust-readiness/node-server.ts",
       "source_location": "L1",
       "id": "experiments_rust_readiness_node_server_ts",
-      "community": 140,
+      "community": 138,
       "norm_label": "node-server.ts"
     },
     {
@@ -7893,7 +7893,7 @@
       "source_file": "experiments/rust-readiness/seed.ts",
       "source_location": "L1",
       "id": "experiments_rust_readiness_seed_ts",
-      "community": 111,
+      "community": 109,
       "norm_label": "seed.ts"
     },
     {
@@ -7902,7 +7902,7 @@
       "source_file": "experiments/rust-readiness/seed.ts",
       "source_location": "L7",
       "id": "rust_readiness_seed_main",
-      "community": 111,
+      "community": 109,
       "norm_label": "main()"
     },
     {
@@ -7992,7 +7992,7 @@
       "source_file": "packages/database/src/index.ts",
       "source_location": "L1",
       "id": "packages_database_src_index_ts",
-      "community": 112,
+      "community": 110,
       "norm_label": "index.ts"
     },
     {
@@ -8001,7 +8001,7 @@
       "source_file": "packages/database/src/index.ts",
       "source_location": "L7",
       "id": "src_index_resolvedatabaseurl",
-      "community": 112,
+      "community": 110,
       "norm_label": "resolvedatabaseurl()"
     },
     {
@@ -8010,7 +8010,7 @@
       "source_file": "packages/print-bridge/index.js",
       "source_location": "L1",
       "id": "packages_print_bridge_index_js",
-      "community": 93,
+      "community": 91,
       "norm_label": "index.js"
     },
     {
@@ -8019,7 +8019,7 @@
       "source_file": "packages/print-bridge/index.js",
       "source_location": "L8",
       "id": "print_bridge_index_sendcors",
-      "community": 93,
+      "community": 91,
       "norm_label": "sendcors()"
     },
     {
@@ -8028,7 +8028,7 @@
       "source_file": "packages/print-bridge/index.js",
       "source_location": "L19",
       "id": "print_bridge_index_writetcpprinter",
-      "community": 93,
+      "community": 91,
       "norm_label": "writetcpprinter()"
     },
     {
@@ -8037,7 +8037,7 @@
       "source_file": "packages/shared/src/index.ts",
       "source_location": "L1",
       "id": "packages_shared_src_index_ts",
-      "community": 141,
+      "community": 139,
       "norm_label": "index.ts"
     },
     {
@@ -8046,7 +8046,7 @@
       "source_file": "packages/shared/src/types/index.ts",
       "source_location": "L1",
       "id": "packages_shared_src_types_index_ts",
-      "community": 142,
+      "community": 140,
       "norm_label": "index.ts"
     },
     {
@@ -8190,7 +8190,7 @@
       "source_file": "packages/shared/src/utils/onboarding.ts",
       "source_location": "L1",
       "id": "packages_shared_src_utils_onboarding_ts",
-      "community": 26,
+      "community": 25,
       "norm_label": "onboarding.ts"
     },
     {
@@ -8199,7 +8199,7 @@
       "source_file": "packages/shared/src/utils/onboarding.ts",
       "source_location": "L23",
       "id": "utils_onboarding_buildsetupchecks",
-      "community": 26,
+      "community": 25,
       "norm_label": "buildsetupchecks()"
     },
     {
@@ -8208,7 +8208,7 @@
       "source_file": "packages/shared/src/utils/permissions.ts",
       "source_location": "L1",
       "id": "packages_shared_src_utils_permissions_ts",
-      "community": 57,
+      "community": 12,
       "norm_label": "permissions.ts"
     },
     {
@@ -8217,7 +8217,7 @@
       "source_file": "packages/shared/src/utils/permissions.ts",
       "source_location": "L121",
       "id": "utils_permissions_hasstaffpermission",
-      "community": 57,
+      "community": 12,
       "norm_label": "hasstaffpermission()"
     },
     {
@@ -8226,7 +8226,7 @@
       "source_file": "packages/shared/src/utils/queryKeys.ts",
       "source_location": "L1",
       "id": "packages_shared_src_utils_querykeys_ts",
-      "community": 143,
+      "community": 141,
       "norm_label": "querykeys.ts"
     },
     {
@@ -8235,7 +8235,7 @@
       "source_file": "packages/shared/src/utils/sseEvents.ts",
       "source_location": "L1",
       "id": "packages_shared_src_utils_sseevents_ts",
-      "community": 144,
+      "community": 142,
       "norm_label": "sseevents.ts"
     },
     {
@@ -8298,7 +8298,7 @@
       "source_file": "scripts/benchmark-order-transaction.ts",
       "source_location": "L1",
       "id": "scripts_benchmark_order_transaction_ts",
-      "community": 27,
+      "community": 26,
       "norm_label": "benchmark-order-transaction.ts"
     },
     {
@@ -8307,7 +8307,7 @@
       "source_file": "scripts/benchmark-order-transaction.ts",
       "source_location": "L9",
       "id": "scripts_benchmark_order_transaction_main",
-      "community": 27,
+      "community": 26,
       "norm_label": "main()"
     },
     {
@@ -8316,7 +8316,7 @@
       "source_file": "scripts/benchmark-table-contention.ts",
       "source_location": "L1",
       "id": "scripts_benchmark_table_contention_ts",
-      "community": 113,
+      "community": 111,
       "norm_label": "benchmark-table-contention.ts"
     },
     {
@@ -8325,7 +8325,7 @@
       "source_file": "scripts/benchmark-table-contention.ts",
       "source_location": "L14",
       "id": "scripts_benchmark_table_contention_main",
-      "community": 113,
+      "community": 111,
       "norm_label": "main()"
     },
     {
@@ -8334,7 +8334,7 @@
       "source_file": "scripts/benchmark-v2-readiness.ts",
       "source_location": "L1",
       "id": "scripts_benchmark_v2_readiness_ts",
-      "community": 26,
+      "community": 25,
       "norm_label": "benchmark-v2-readiness.ts"
     },
     {
@@ -8343,7 +8343,7 @@
       "source_file": "scripts/benchmark-v2-readiness.ts",
       "source_location": "L16",
       "id": "scripts_benchmark_v2_readiness_run",
-      "community": 26,
+      "community": 25,
       "norm_label": "run()"
     },
     {
@@ -8433,7 +8433,7 @@
       "source_file": "tests/e2e/marketing-home.spec.ts",
       "source_location": "L1",
       "id": "tests_e2e_marketing_home_spec_ts",
-      "community": 145,
+      "community": 143,
       "norm_label": "marketing-home.spec.ts"
     },
     {
@@ -8442,7 +8442,7 @@
       "source_file": "tests/e2e/offline-mocked-recovery.spec.ts",
       "source_location": "L1",
       "id": "tests_e2e_offline_mocked_recovery_spec_ts",
-      "community": 114,
+      "community": 112,
       "norm_label": "offline-mocked-recovery.spec.ts"
     },
     {
@@ -8451,7 +8451,7 @@
       "source_file": "tests/e2e/offline-mocked-recovery.spec.ts",
       "source_location": "L70",
       "id": "e2e_offline_mocked_recovery_spec_pendingorders",
-      "community": 114,
+      "community": 112,
       "norm_label": "pendingorders()"
     },
     {
@@ -8460,7 +8460,7 @@
       "source_file": "tests/e2e/offline-settlement-ordering.spec.ts",
       "source_location": "L1",
       "id": "tests_e2e_offline_settlement_ordering_spec_ts",
-      "community": 115,
+      "community": 113,
       "norm_label": "offline-settlement-ordering.spec.ts"
     },
     {
@@ -8469,7 +8469,7 @@
       "source_file": "tests/e2e/offline-settlement-ordering.spec.ts",
       "source_location": "L41",
       "id": "e2e_offline_settlement_ordering_spec_records",
-      "community": 115,
+      "community": 113,
       "norm_label": "records()"
     },
     {
@@ -8478,7 +8478,7 @@
       "source_file": "tests/e2e/offline-storage-safety.spec.ts",
       "source_location": "L1",
       "id": "tests_e2e_offline_storage_safety_spec_ts",
-      "community": 116,
+      "community": 114,
       "norm_label": "offline-storage-safety.spec.ts"
     },
     {
@@ -8487,7 +8487,7 @@
       "source_file": "tests/e2e/offline-storage-safety.spec.ts",
       "source_location": "L3",
       "id": "e2e_offline_storage_safety_spec_mockpos",
-      "community": 116,
+      "community": 114,
       "norm_label": "mockpos()"
     },
     {
@@ -8496,7 +8496,7 @@
       "source_file": "tests/e2e/offline-sync.spec.ts",
       "source_location": "L1",
       "id": "tests_e2e_offline_sync_spec_ts",
-      "community": 146,
+      "community": 144,
       "norm_label": "offline-sync.spec.ts"
     },
     {
@@ -8505,7 +8505,7 @@
       "source_file": "tests/e2e/prepaid-reconciliation.spec.ts",
       "source_location": "L1",
       "id": "tests_e2e_prepaid_reconciliation_spec_ts",
-      "community": 117,
+      "community": 115,
       "norm_label": "prepaid-reconciliation.spec.ts"
     },
     {
@@ -8514,7 +8514,7 @@
       "source_file": "tests/e2e/prepaid-reconciliation.spec.ts",
       "source_location": "L8",
       "id": "e2e_prepaid_reconciliation_spec_item",
-      "community": 117,
+      "community": 115,
       "norm_label": "item()"
     },
     {
@@ -8523,7 +8523,7 @@
       "source_file": "tests/e2e/prepaid-rewards-ux.spec.ts",
       "source_location": "L1",
       "id": "tests_e2e_prepaid_rewards_ux_spec_ts",
-      "community": 147,
+      "community": 145,
       "norm_label": "prepaid-rewards-ux.spec.ts"
     },
     {
@@ -8532,7 +8532,7 @@
       "source_file": "tests/e2e/refund-retry.spec.ts",
       "source_location": "L1",
       "id": "tests_e2e_refund_retry_spec_ts",
-      "community": 148,
+      "community": 146,
       "norm_label": "refund-retry.spec.ts"
     },
     {
@@ -8541,7 +8541,7 @@
       "source_file": "tests/e2e/ux-payment-flow.spec.ts",
       "source_location": "L1",
       "id": "tests_e2e_ux_payment_flow_spec_ts",
-      "community": 149,
+      "community": 147,
       "norm_label": "ux-payment-flow.spec.ts"
     },
     {
@@ -8550,7 +8550,7 @@
       "source_file": "tests/e2e/v2-admin-provisioning.spec.ts",
       "source_location": "L1",
       "id": "tests_e2e_v2_admin_provisioning_spec_ts",
-      "community": 150,
+      "community": 148,
       "norm_label": "v2-admin-provisioning.spec.ts"
     },
     {
@@ -8559,7 +8559,7 @@
       "source_file": "tests/e2e/v2-onboarding.spec.ts",
       "source_location": "L1",
       "id": "tests_e2e_v2_onboarding_spec_ts",
-      "community": 151,
+      "community": 149,
       "norm_label": "v2-onboarding.spec.ts"
     },
     {
@@ -8568,7 +8568,7 @@
       "source_file": "tests/e2e/v2-static-operations.spec.ts",
       "source_location": "L1",
       "id": "tests_e2e_v2_static_operations_spec_ts",
-      "community": 152,
+      "community": 150,
       "norm_label": "v2-static-operations.spec.ts"
     },
     {
@@ -8577,7 +8577,7 @@
       "source_file": "tests/e2e/v3-parity.spec.ts",
       "source_location": "L1",
       "id": "tests_e2e_v3_parity_spec_ts",
-      "community": 153,
+      "community": 151,
       "norm_label": "v3-parity.spec.ts"
     },
     {
@@ -8585,7 +8585,7 @@
       "file_type": "code",
       "source_file": "apps/web/app/(marketing)/page.tsx",
       "source_location": "L72",
-      "community": 12,
+      "community": 13,
       "norm_label": "landingpage()",
       "id": "marketing_page_landingpage"
     },
@@ -8720,7 +8720,7 @@
       "file_type": "code",
       "source_file": "backend/src/modules/owner/onboarding.service.ts",
       "source_location": "L5",
-      "community": 26,
+      "community": 25,
       "norm_label": "getonboardingreadiness()",
       "id": "owner_onboarding_service_getonboardingreadiness"
     },
@@ -8747,7 +8747,7 @@
       "file_type": "code",
       "source_file": "apps/web/app/(admin)/admin/context/AuthContext.tsx",
       "source_location": "L24",
-      "community": 24,
+      "community": 21,
       "norm_label": "decodejwt()",
       "id": "context_authcontext_decodejwt"
     },
@@ -8756,7 +8756,7 @@
       "file_type": "code",
       "source_file": "apps/web/app/(admin)/admin/context/AuthContext.tsx",
       "source_location": "L41",
-      "community": 24,
+      "community": 21,
       "norm_label": "getcookie()",
       "id": "context_authcontext_getcookie"
     },
@@ -8765,7 +8765,7 @@
       "file_type": "code",
       "source_file": "apps/web/app/(admin)/admin/context/AuthContext.tsx",
       "source_location": "L47",
-      "community": 24,
+      "community": 21,
       "norm_label": "setcookie()",
       "id": "context_authcontext_setcookie"
     },
@@ -8774,7 +8774,7 @@
       "file_type": "code",
       "source_file": "apps/web/app/(admin)/admin/context/AuthContext.tsx",
       "source_location": "L54",
-      "community": 24,
+      "community": 21,
       "norm_label": "removecookie()",
       "id": "context_authcontext_removecookie"
     },
@@ -8873,7 +8873,7 @@
       "file_type": "code",
       "source_file": "archive/mobile/index.ts",
       "source_location": "L1",
-      "community": 154,
+      "community": 152,
       "norm_label": "index.ts",
       "id": "archive_mobile_index_ts"
     },
@@ -8900,7 +8900,7 @@
       "file_type": "code",
       "source_file": "backend/src/tests/test-phase2-3.ts",
       "source_location": "L1",
-      "community": 21,
+      "community": 14,
       "norm_label": "test-phase2-3.ts",
       "id": "backend_src_tests_test_phase2_3_ts"
     },
@@ -8909,7 +8909,7 @@
       "file_type": "code",
       "source_file": "backend/src/tests/test-phase2-3.ts",
       "source_location": "L7",
-      "community": 21,
+      "community": 14,
       "norm_label": "runtests()",
       "id": "tests_test_phase2_3_runtests"
     },
@@ -8918,7 +8918,7 @@
       "file_type": "code",
       "source_file": "backend/src/tests/test-phase4-5-6.ts",
       "source_location": "L1",
-      "community": 94,
+      "community": 92,
       "norm_label": "test-phase4-5-6.ts",
       "id": "backend_src_tests_test_phase4_5_6_ts"
     },
@@ -8927,7 +8927,7 @@
       "file_type": "code",
       "source_file": "backend/src/tests/test-phase4-5-6.ts",
       "source_location": "L27",
-      "community": 94,
+      "community": 92,
       "norm_label": "api()",
       "id": "tests_test_phase4_5_6_api"
     },
@@ -8936,7 +8936,7 @@
       "file_type": "code",
       "source_file": "backend/src/tests/test-phase4-5-6.ts",
       "source_location": "L41",
-      "community": 94,
+      "community": 92,
       "norm_label": "runtests()",
       "id": "tests_test_phase4_5_6_runtests"
     },
@@ -8963,7 +8963,7 @@
       "file_type": "code",
       "source_file": "apps/web/app/(admin)/admin/settings/plans/page.tsx",
       "source_location": "L11",
-      "community": 53,
+      "community": 55,
       "norm_label": "handlesave()",
       "id": "plans_page_handlesave"
     },
@@ -8981,7 +8981,7 @@
       "file_type": "code",
       "source_file": "apps/web/app/(pos)/owner/page.tsx",
       "source_location": "L46",
-      "community": 12,
+      "community": 13,
       "norm_label": "fetchownerdashboard()",
       "id": "owner_page_fetchownerdashboard"
     },
@@ -9044,7 +9044,7 @@
       "file_type": "code",
       "source_file": "apps/web/app/(guest)/takeaway/[restaurantId]/success/page.tsx",
       "source_location": "L68",
-      "community": 48,
+      "community": 54,
       "norm_label": "handlestarclick()",
       "id": "success_page_handlestarclick"
     },
@@ -9062,7 +9062,7 @@
       "file_type": "code",
       "source_file": "apps/web/app/(guest)/orders/[id]/page.tsx",
       "source_location": "L133",
-      "community": 67,
+      "community": 68,
       "norm_label": "getitemimage()",
       "id": "id_page_getitemimage"
     },
@@ -9071,7 +9071,7 @@
       "file_type": "code",
       "source_file": "apps/web/app/(guest)/reserve/[branchId]/page.tsx",
       "source_location": "L75",
-      "community": 70,
+      "community": 69,
       "norm_label": "handledatechange()",
       "id": "branchid_page_handledatechange"
     },
@@ -9098,7 +9098,7 @@
       "file_type": "code",
       "source_file": "apps/web/app/(pos)/manager/queue/page.tsx",
       "source_location": "L44",
-      "community": 22,
+      "community": 23,
       "norm_label": "fetchbranches()",
       "id": "queue_page_fetchbranches"
     },
@@ -9107,7 +9107,7 @@
       "file_type": "code",
       "source_file": "apps/web/app/(pos)/manager/queue/page.tsx",
       "source_location": "L114",
-      "community": 22,
+      "community": 23,
       "norm_label": "getelapsedtimemins()",
       "id": "queue_page_getelapsedtimemins"
     },
@@ -9188,7 +9188,7 @@
       "file_type": "code",
       "source_file": "apps/web/app/(pos)/owner/staff/add/page.tsx",
       "source_location": "L23",
-      "community": 23,
+      "community": 22,
       "norm_label": "generatepassword()",
       "id": "add_page_generatepassword"
     },
@@ -9197,7 +9197,7 @@
       "file_type": "code",
       "source_file": "apps/web/app/(pos)/owner/staff/add/page.tsx",
       "source_location": "L31",
-      "community": 23,
+      "community": 22,
       "norm_label": "copypassword()",
       "id": "add_page_copypassword"
     },
@@ -9215,7 +9215,7 @@
       "file_type": "code",
       "source_file": "apps/web/app/(admin)/admin/analytics/page.tsx",
       "source_location": "L14",
-      "community": 69,
+      "community": 70,
       "norm_label": "adminanalytics()",
       "id": "analytics_page_adminanalytics"
     },
@@ -9224,7 +9224,7 @@
       "file_type": "code",
       "source_file": "apps/web/app/(admin)/admin/complaints/page.tsx",
       "source_location": "L62",
-      "community": 25,
+      "community": 24,
       "norm_label": "geturgencycolor()",
       "id": "complaints_page_geturgencycolor"
     },
@@ -9233,7 +9233,7 @@
       "file_type": "code",
       "source_file": "apps/web/app/(admin)/admin/complaints/page.tsx",
       "source_location": "L75",
-      "community": 25,
+      "community": 24,
       "norm_label": "getsentimentemoji()",
       "id": "complaints_page_getsentimentemoji"
     },
@@ -9269,7 +9269,7 @@
       "file_type": "code",
       "source_file": "apps/web/app/(admin)/admin/restaurants/setup/page.tsx",
       "source_location": "L30",
-      "community": 12,
+      "community": 13,
       "norm_label": "handlesubmit()",
       "id": "setup_page_handlesubmit"
     },
@@ -9314,7 +9314,7 @@
       "file_type": "code",
       "source_file": "apps/web/app/(admin)/admin/settings/plans/page.tsx",
       "source_location": "L31",
-      "community": 53,
+      "community": 55,
       "norm_label": "handleincrement()",
       "id": "plans_page_handleincrement"
     },
@@ -9323,7 +9323,7 @@
       "file_type": "code",
       "source_file": "apps/web/app/(admin)/admin/settings/plans/page.tsx",
       "source_location": "L32",
-      "community": 53,
+      "community": 55,
       "norm_label": "handledecrement()",
       "id": "plans_page_handledecrement"
     },
@@ -9467,7 +9467,7 @@
       "file_type": "code",
       "source_file": "apps/web/app/(pos)/reset-password/page.tsx",
       "source_location": "L8",
-      "community": 56,
+      "community": 57,
       "norm_label": "resetpasswordform()",
       "id": "reset_password_page_resetpasswordform"
     },
@@ -9476,7 +9476,7 @@
       "file_type": "code",
       "source_file": "apps/admin/next-env.d.ts",
       "source_location": "L1",
-      "community": 155,
+      "community": 153,
       "norm_label": "next-env.d.ts",
       "id": "apps_admin_next_env_d_ts"
     },
@@ -9485,7 +9485,7 @@
       "file_type": "code",
       "source_file": "apps/admin/next.config.js",
       "source_location": "L1",
-      "community": 156,
+      "community": 154,
       "norm_label": "next.config.js",
       "id": "apps_admin_next_config_js"
     },
@@ -9494,7 +9494,7 @@
       "file_type": "code",
       "source_file": "apps/admin/postcss.config.js",
       "source_location": "L1",
-      "community": 157,
+      "community": 155,
       "norm_label": "postcss.config.js",
       "id": "apps_admin_postcss_config_js"
     },
@@ -9503,7 +9503,7 @@
       "file_type": "code",
       "source_file": "apps/admin/tailwind.config.js",
       "source_location": "L1",
-      "community": 158,
+      "community": 156,
       "norm_label": "tailwind.config.js",
       "id": "apps_admin_tailwind_config_js"
     },
@@ -9530,7 +9530,7 @@
       "file_type": "code",
       "source_file": "apps/admin/app/page.tsx",
       "source_location": "L1",
-      "community": 97,
+      "community": 95,
       "norm_label": "page.tsx",
       "id": "apps_admin_app_page_tsx"
     },
@@ -9539,7 +9539,7 @@
       "file_type": "code",
       "source_file": "apps/admin/app/page.tsx",
       "source_location": "L7",
-      "community": 97,
+      "community": 95,
       "norm_label": "adminrootredirect()",
       "id": "app_page_adminrootredirect"
     },
@@ -9557,7 +9557,7 @@
       "file_type": "code",
       "source_file": "apps/admin/app/admin/analytics/page.tsx",
       "source_location": "L1",
-      "community": 69,
+      "community": 70,
       "norm_label": "page.tsx",
       "id": "apps_admin_app_admin_analytics_page_tsx"
     },
@@ -9566,7 +9566,7 @@
       "file_type": "code",
       "source_file": "apps/admin/app/admin/complaints/page.tsx",
       "source_location": "L1",
-      "community": 25,
+      "community": 24,
       "norm_label": "page.tsx",
       "id": "apps_admin_app_admin_complaints_page_tsx"
     },
@@ -9602,7 +9602,7 @@
       "file_type": "code",
       "source_file": "apps/admin/app/admin/restaurants/setup/page.tsx",
       "source_location": "L1",
-      "community": 12,
+      "community": 13,
       "norm_label": "page.tsx",
       "id": "apps_admin_app_admin_restaurants_setup_page_tsx"
     },
@@ -9629,7 +9629,7 @@
       "file_type": "code",
       "source_file": "apps/admin/app/admin/settings/plans/page.tsx",
       "source_location": "L1",
-      "community": 53,
+      "community": 55,
       "norm_label": "page.tsx",
       "id": "apps_admin_app_admin_settings_plans_page_tsx"
     },
@@ -9638,7 +9638,7 @@
       "file_type": "code",
       "source_file": "apps/admin/app/context/AuthContext.tsx",
       "source_location": "L1",
-      "community": 24,
+      "community": 21,
       "norm_label": "authcontext.tsx",
       "id": "apps_admin_app_context_authcontext_tsx"
     },
@@ -9665,7 +9665,7 @@
       "file_type": "code",
       "source_file": "apps/admin/app/reset-password/page.tsx",
       "source_location": "L1",
-      "community": 56,
+      "community": 57,
       "norm_label": "page.tsx",
       "id": "apps_admin_app_reset_password_page_tsx"
     },
@@ -9683,7 +9683,7 @@
       "file_type": "code",
       "source_file": "apps/mobile/index.ts",
       "source_location": "L1",
-      "community": 159,
+      "community": 157,
       "norm_label": "index.ts",
       "id": "apps_mobile_index_ts"
     },
@@ -9692,7 +9692,7 @@
       "file_type": "code",
       "source_file": "apps/partner-app/next-env.d.ts",
       "source_location": "L1",
-      "community": 160,
+      "community": 158,
       "norm_label": "next-env.d.ts",
       "id": "apps_partner_app_next_env_d_ts"
     },
@@ -9701,7 +9701,7 @@
       "file_type": "code",
       "source_file": "apps/partner-app/next.config.js",
       "source_location": "L1",
-      "community": 161,
+      "community": 159,
       "norm_label": "next.config.js",
       "id": "apps_partner_app_next_config_js"
     },
@@ -9710,7 +9710,7 @@
       "file_type": "code",
       "source_file": "apps/partner-app/postcss.config.js",
       "source_location": "L1",
-      "community": 162,
+      "community": 160,
       "norm_label": "postcss.config.js",
       "id": "apps_partner_app_postcss_config_js"
     },
@@ -9719,7 +9719,7 @@
       "file_type": "code",
       "source_file": "apps/partner-app/tailwind.config.js",
       "source_location": "L1",
-      "community": 163,
+      "community": 161,
       "norm_label": "tailwind.config.js",
       "id": "apps_partner_app_tailwind_config_js"
     },
@@ -9764,7 +9764,7 @@
       "file_type": "code",
       "source_file": "apps/partner-app/app/page.tsx",
       "source_location": "L1",
-      "community": 96,
+      "community": 94,
       "norm_label": "page.tsx",
       "id": "apps_partner_app_app_page_tsx"
     },
@@ -9773,7 +9773,7 @@
       "file_type": "code",
       "source_file": "apps/partner-app/app/page.tsx",
       "source_location": "L7",
-      "community": 96,
+      "community": 94,
       "norm_label": "partnerhomepage()",
       "id": "app_page_partnerhomepage"
     },
@@ -9782,7 +9782,7 @@
       "file_type": "code",
       "source_file": "apps/partner-app/app/providers.tsx",
       "source_location": "L1",
-      "community": 95,
+      "community": 93,
       "norm_label": "providers.tsx",
       "id": "apps_partner_app_app_providers_tsx"
     },
@@ -9791,7 +9791,7 @@
       "file_type": "code",
       "source_file": "apps/user-app/app/providers.tsx",
       "source_location": "L8",
-      "community": 95,
+      "community": 93,
       "norm_label": "providers()",
       "id": "app_providers_providers"
     },
@@ -9800,7 +9800,7 @@
       "file_type": "code",
       "source_file": "apps/partner-app/app/context/AuthContext.tsx",
       "source_location": "L1",
-      "community": 24,
+      "community": 21,
       "norm_label": "authcontext.tsx",
       "id": "apps_partner_app_app_context_authcontext_tsx"
     },
@@ -9827,7 +9827,7 @@
       "file_type": "code",
       "source_file": "apps/partner-app/app/hooks/useQueue.ts",
       "source_location": "L1",
-      "community": 22,
+      "community": 23,
       "norm_label": "usequeue.ts",
       "id": "apps_partner_app_app_hooks_usequeue_ts"
     },
@@ -9944,7 +9944,7 @@
       "file_type": "code",
       "source_file": "apps/partner-app/app/manager/queue/page.tsx",
       "source_location": "L1",
-      "community": 22,
+      "community": 23,
       "norm_label": "page.tsx",
       "id": "apps_partner_app_app_manager_queue_page_tsx"
     },
@@ -9971,7 +9971,7 @@
       "file_type": "code",
       "source_file": "apps/partner-app/app/owner/page.tsx",
       "source_location": "L1",
-      "community": 12,
+      "community": 13,
       "norm_label": "page.tsx",
       "id": "apps_partner_app_app_owner_page_tsx"
     },
@@ -9980,7 +9980,7 @@
       "file_type": "code",
       "source_file": "apps/partner-app/app/owner/analytics/page.tsx",
       "source_location": "L1",
-      "community": 23,
+      "community": 22,
       "norm_label": "page.tsx",
       "id": "apps_partner_app_app_owner_analytics_page_tsx"
     },
@@ -9989,7 +9989,7 @@
       "file_type": "code",
       "source_file": "apps/partner-app/app/owner/complaints/page.tsx",
       "source_location": "L1",
-      "community": 25,
+      "community": 24,
       "norm_label": "page.tsx",
       "id": "apps_partner_app_app_owner_complaints_page_tsx"
     },
@@ -10007,7 +10007,7 @@
       "file_type": "code",
       "source_file": "apps/partner-app/app/owner/menu/add/page.tsx",
       "source_location": "L1",
-      "community": 23,
+      "community": 22,
       "norm_label": "page.tsx",
       "id": "apps_partner_app_app_owner_menu_add_page_tsx"
     },
@@ -10052,7 +10052,7 @@
       "file_type": "code",
       "source_file": "apps/partner-app/app/owner/staff/add/page.tsx",
       "source_location": "L1",
-      "community": 23,
+      "community": 22,
       "norm_label": "page.tsx",
       "id": "apps_partner_app_app_owner_staff_add_page_tsx"
     },
@@ -10088,7 +10088,7 @@
       "file_type": "code",
       "source_file": "apps/partner-app/app/reset-password/page.tsx",
       "source_location": "L1",
-      "community": 56,
+      "community": 57,
       "norm_label": "page.tsx",
       "id": "apps_partner_app_app_reset_password_page_tsx"
     },
@@ -10106,7 +10106,7 @@
       "file_type": "code",
       "source_file": "apps/partner-app/app/stores/realtimeStore.ts",
       "source_location": "L1",
-      "community": 164,
+      "community": 162,
       "norm_label": "realtimestore.ts",
       "id": "apps_partner_app_app_stores_realtimestore_ts"
     },
@@ -10124,7 +10124,7 @@
       "file_type": "code",
       "source_file": "apps/user-app/next-env.d.ts",
       "source_location": "L1",
-      "community": 165,
+      "community": 163,
       "norm_label": "next-env.d.ts",
       "id": "apps_user_app_next_env_d_ts"
     },
@@ -10133,7 +10133,7 @@
       "file_type": "code",
       "source_file": "apps/user-app/next.config.js",
       "source_location": "L1",
-      "community": 166,
+      "community": 164,
       "norm_label": "next.config.js",
       "id": "apps_user_app_next_config_js"
     },
@@ -10142,7 +10142,7 @@
       "file_type": "code",
       "source_file": "apps/user-app/postcss.config.js",
       "source_location": "L1",
-      "community": 167,
+      "community": 165,
       "norm_label": "postcss.config.js",
       "id": "apps_user_app_postcss_config_js"
     },
@@ -10151,7 +10151,7 @@
       "file_type": "code",
       "source_file": "apps/user-app/tailwind.config.js",
       "source_location": "L1",
-      "community": 168,
+      "community": 166,
       "norm_label": "tailwind.config.js",
       "id": "apps_user_app_tailwind_config_js"
     },
@@ -10232,7 +10232,7 @@
       "file_type": "code",
       "source_file": "apps/user-app/app/providers.tsx",
       "source_location": "L1",
-      "community": 95,
+      "community": 93,
       "norm_label": "providers.tsx",
       "id": "apps_user_app_app_providers_tsx"
     },
@@ -10313,7 +10313,7 @@
       "file_type": "code",
       "source_file": "apps/user-app/app/dine-in/[sessionId]/success/page.tsx",
       "source_location": "L1",
-      "community": 48,
+      "community": 54,
       "norm_label": "page.tsx",
       "id": "apps_user_app_app_dine_in_sessionid_success_page_tsx"
     },
@@ -10439,7 +10439,7 @@
       "file_type": "code",
       "source_file": "apps/user-app/app/orders/[id]/page.tsx",
       "source_location": "L1",
-      "community": 67,
+      "community": 68,
       "norm_label": "page.tsx",
       "id": "apps_user_app_app_orders_id_page_tsx"
     },
@@ -10484,7 +10484,7 @@
       "file_type": "code",
       "source_file": "apps/user-app/app/reserve/success/page.tsx",
       "source_location": "L1",
-      "community": 12,
+      "community": 13,
       "norm_label": "page.tsx",
       "id": "apps_user_app_app_reserve_success_page_tsx"
     },
@@ -10493,7 +10493,7 @@
       "file_type": "code",
       "source_file": "apps/user-app/app/reserve/[branchId]/page.tsx",
       "source_location": "L1",
-      "community": 70,
+      "community": 69,
       "norm_label": "page.tsx",
       "id": "apps_user_app_app_reserve_branchid_page_tsx"
     },
@@ -10547,7 +10547,7 @@
       "file_type": "code",
       "source_file": "apps/user-app/app/stores/realtimeStore.ts",
       "source_location": "L1",
-      "community": 169,
+      "community": 167,
       "norm_label": "realtimestore.ts",
       "id": "apps_user_app_app_stores_realtimestore_ts"
     },
@@ -10556,7 +10556,7 @@
       "file_type": "code",
       "source_file": "apps/user-app/app/stores/sessionStore.ts",
       "source_location": "L1",
-      "community": 170,
+      "community": 168,
       "norm_label": "sessionstore.ts",
       "id": "apps_user_app_app_stores_sessionstore_ts"
     },
@@ -10601,7 +10601,7 @@
       "file_type": "code",
       "source_file": "apps/user-app/app/takeaway/[restaurantId]/success/page.tsx",
       "source_location": "L1",
-      "community": 48,
+      "community": 54,
       "norm_label": "page.tsx",
       "id": "apps_user_app_app_takeaway_restaurantid_success_page_tsx"
     },
@@ -10745,7 +10745,7 @@
       "file_type": "code",
       "source_file": "apps/partner-app/app/manager/queue/page.tsx",
       "source_location": "L52",
-      "community": 22,
+      "community": 23,
       "norm_label": "fetchqueue()",
       "id": "queue_page_fetchqueue"
     },
@@ -10772,7 +10772,7 @@
       "file_type": "code",
       "source_file": "apps/partner-app/app/owner/analytics/page.tsx",
       "source_location": "L56",
-      "community": 23,
+      "community": 22,
       "norm_label": "getrankcolorclass()",
       "id": "analytics_page_getrankcolorclass"
     },
@@ -10781,7 +10781,7 @@
       "file_type": "code",
       "source_file": "apps/partner-app/app/owner/complaints/page.tsx",
       "source_location": "L68",
-      "community": 25,
+      "community": 24,
       "norm_label": "handleresolve()",
       "id": "complaints_page_handleresolve"
     },
@@ -11141,7 +11141,7 @@
       "file_type": "code",
       "source_file": "apps/admin/app/page.tsx",
       "source_location": "L5",
-      "community": 97,
+      "community": 95,
       "norm_label": "adminhome()",
       "id": "app_page_adminhome"
     },
@@ -11150,7 +11150,7 @@
       "file_type": "code",
       "source_file": "apps/partner-app/app/page.tsx",
       "source_location": "L5",
-      "community": 96,
+      "community": 94,
       "norm_label": "partnerhome()",
       "id": "app_page_partnerhome"
     }
@@ -13197,9 +13197,9 @@
       "source_file": "apps/web/app/(guest)/dine-in/[sessionId]/menu/page.tsx",
       "source_location": "L176",
       "weight": 1.0,
+      "confidence_score": 1.0,
       "source": "apps_web_app_guest_dine_in_sessionid_menu_page_tsx",
-      "target": "menu_page_quickaddknownitems",
-      "confidence_score": 1.0
+      "target": "menu_page_quickaddknownitems"
     },
     {
       "relation": "contains",
@@ -32080,5 +32080,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "843b0bbe88583fde7ddfcc840818225e77b8ec57"
+  "built_at_commit": "4b01a50f2ad978e53c1c00c1ec6d1c04ad1f9db9"
 }

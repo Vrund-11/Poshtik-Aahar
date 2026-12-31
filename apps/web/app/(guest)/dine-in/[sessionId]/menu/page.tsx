@@ -164,10 +164,13 @@ export default function DineInMenuPage() {
 
   const parseModifierGroups = (raw: string | ModifierGroup[] | undefined): ModifierGroup[] => {
     if (!raw) return [];
-    if (Array.isArray(raw)) return raw;
     try {
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
+      const parsed = Array.isArray(raw) ? raw : JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      const groups = parsed.filter((entry: any) => Array.isArray(entry?.options));
+      const flat = parsed.filter((entry: any) => entry && !('options' in entry));
+      if (flat.length) groups.push({ name: '__legacy_options__', required: false, minSelections: 0, maxSelections: flat.length, options: flat });
+      return groups;
     } catch {
       return [];
     }
@@ -196,6 +199,15 @@ export default function DineInMenuPage() {
   };
 
   const handleOpenItem = (item: MenuItem) => {
+    try {
+      const raw = item.modifiers;
+      const entries = raw == null || raw === '' ? [] : typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (!Array.isArray(entries) || entries.some((g: any) => !g || typeof g.name !== 'string' || !g.name.trim() || g.name === '__legacy_options__' ||
+        (g.options !== undefined && (!Array.isArray(g.options) || g.options.some((o: any) => !o || typeof o.name !== 'string' || !o.name.trim()))))) throw new Error();
+    } catch {
+      alert('Modifier configuration is invalid. Please ask the restaurant to update its menu.');
+      return;
+    }
     setSelectedItem(item);
     setItemQuantity(1);
     setItemNotes('');
@@ -283,7 +295,7 @@ export default function DineInMenuPage() {
         imageUrl: selectedItem.imageUrl,
         notes: itemNotes,
         selectedModifiers: Object.entries(selectedModifiers)
-          .flatMap(([groupName, names]) => names.map((name) => ({ groupName, name, price: 0 }))),
+          .flatMap(([groupName, names]) => names.map((name) => ({ ...(groupName === '__legacy_options__' ? {} : { groupName }), name, price: 0 }))),
       },
       activeSession.restaurantId
     );
@@ -669,7 +681,7 @@ export default function DineInMenuPage() {
             {parseModifierGroups(selectedItem.modifiers).map((g) => (
               <section key={g.name} className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[#5B4B41]">{g.name}</h3>
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-[#5B4B41]">{g.name === '__legacy_options__' ? 'Additional options' : g.name}</h3>
                   {g.required && (
                     <span className="text-[10px] bg-[#FFF1EB] text-[#B02F00] px-2 py-0.5 rounded font-semibold">
                       Required

@@ -97,7 +97,7 @@ export async function transitionOrderRewardReservation(
       throw new Error('Reward balance requires review');
     }
     const prior = await tx.loyaltyTransaction.findFirst({
-      where: { orderId, accountId: wallet.id, type: 'REDEEMED' },
+      where: { orderId, type: 'REDEEMED' },
     });
     if (prior) throw new Error('Existing reward debit requires review');
     await tx.loyaltyAccount.update({

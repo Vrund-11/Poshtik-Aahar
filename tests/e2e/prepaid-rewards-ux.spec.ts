@@ -1,5 +1,27 @@
 import { test, expect } from '@playwright/test';
 
+test('dine-in legacy flat choices are available without a fabricated group', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('foodmood_dinein_session', JSON.stringify({ state: {
+    activeSession: { id: 'flat-ui', tableId: 't1', tableNumber: 1, restaurantId: 'rest-ui', restaurantName: 'Test', status: 'ACTIVE' },
+  }, version: 0 })));
+  await page.route('**/api/v1/auth/customer/me', route => route.fulfill({ json: { success: false } }));
+  await page.route('**/api/v1/menus/rest-ui/menu', route => route.fulfill({ json: { success: true, data: [{
+    id: 'cat', name: 'Meals', items: [{ id: 'legacy', name: 'Legacy Dish', price: 100, isVeg: true, isAvailable: true,
+      modifiers: JSON.stringify([{ name: 'Butter', price: 5 }, { name: 'Jam', price: 10 }]) }],
+  }] } }));
+  await page.route('**/api/v1/restaurants/rest-ui', route => route.fulfill({ json: { success: true, data: {} } }));
+  await page.route('**/api/v1/offers/restaurant/rest-ui/public', route => route.fulfill({ json: { success: true, data: {} } }));
+  await page.route('**/api/v1/sessions/flat-ui**', route => route.fulfill({ json: { success: true, data: [] } }));
+  await page.goto('/dine-in/flat-ui/menu');
+  await page.getByText('Legacy Dish', { exact: true }).first().click();
+  await expect(page.getByText('Additional options')).toBeVisible();
+  await page.getByLabel('Butter').check();
+  await page.getByLabel('Jam').check();
+  await page.getByRole('button', { name: /Add to basket/i }).click();
+  const cart = await page.evaluate(() => JSON.parse(localStorage.getItem('foodmood_cart') || '{}'));
+  expect(cart.state.items[0].selectedModifiers).toEqual([{ name: 'Butter', price: 0 }, { name: 'Jam', price: 0 }]);
+});
+
 test('takeaway modifier choice survives menu to counter checkout', async ({ page }) => {
   const modifiers = JSON.stringify([{
     name: 'Size', required: true, minSelections: 1, maxSelections: 1,
