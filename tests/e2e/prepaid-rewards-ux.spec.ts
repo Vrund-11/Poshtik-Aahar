@@ -24,7 +24,7 @@ test('dine-in legacy flat choices are available without a fabricated group', asy
   await page.route('**/api/v1/auth/customer/me', route => route.fulfill({ json: { success: false } }));
   await page.route('**/api/v1/menus/rest-ui/menu', route => route.fulfill({ json: { success: true, data: [{
     id: 'cat', name: 'Meals', items: [{ id: 'legacy', name: 'Legacy Dish', price: 100, isVeg: true, isAvailable: true,
-      modifiers: JSON.stringify([{ name: 'Butter', price: 5 }, { name: 'Jam', price: 10 }]) }],
+      modifiers: JSON.stringify([{ name: 'Butter', price: 5 }, { name: 'Jam', price: 10 }, { name: 'Toppings', options: [{ name: 'Herbs', price: 2 }, { name: 'Spice', price: 3 }] }]) }],
   }] } }));
   await page.route('**/api/v1/restaurants/rest-ui', route => route.fulfill({ json: { success: true, data: {} } }));
   await page.route('**/api/v1/offers/restaurant/rest-ui/public', route => route.fulfill({ json: { success: true, data: {} } }));
@@ -34,9 +34,11 @@ test('dine-in legacy flat choices are available without a fabricated group', asy
   await expect(page.getByText('Additional options')).toBeVisible();
   await page.getByLabel('Butter').check();
   await page.getByLabel('Jam').check();
+  await page.getByLabel('Herbs').check();
+  await page.getByLabel('Spice').check();
   await page.getByRole('button', { name: /Add to basket/i }).click();
   const cart = await page.evaluate(() => JSON.parse(localStorage.getItem('foodmood_cart') || '{}'));
-  expect(cart.state.items[0].selectedModifiers).toEqual([{ name: 'Butter', price: 0 }, { name: 'Jam', price: 0 }]);
+  expect(cart.state.items[0].selectedModifiers).toEqual([{ groupName: 'Toppings', name: 'Herbs', price: 0 }, { groupName: 'Toppings', name: 'Spice', price: 0 }, { name: 'Butter', price: 0 }, { name: 'Jam', price: 0 }]);
 });
 
 test('takeaway modifier choice survives menu to counter checkout', async ({ page }) => {
@@ -44,8 +46,8 @@ test('takeaway modifier choice survives menu to counter checkout', async ({ page
     name: 'Size', required: true, minSelections: 1, maxSelections: 1,
     options: [{ name: 'Regular', price: 0 }, { name: 'Large', price: 25 }],
   }, {
-    name: 'Extras', required: false, minSelections: 0, maxSelections: 2,
-    options: [{ name: 'Cheese', price: 10 }],
+    name: 'Extras', required: false, minSelections: 0,
+    options: [{ name: 'Cheese', price: 10 }, { name: 'Sauce', price: 5 }],
   }]);
   await page.route('**/api/v1/restaurants/rest-ui', route =>
     route.fulfill({ json: { success: true, data: { name: 'Test Restaurant' } } }));
@@ -65,12 +67,13 @@ test('takeaway modifier choice survives menu to counter checkout', async ({ page
   await page.getByRole('button', { name: 'Customize & Add' }).click();
   await page.getByLabel('Large').check();
   await page.getByLabel('Cheese').check();
-  await expect(page.getByRole('button', { name: 'Add to basket · ₹135' })).toBeVisible();
+  await page.getByLabel('Sauce').check();
+  await expect(page.getByRole('button', { name: 'Add to basket · ₹140' })).toBeVisible();
   await page.getByPlaceholder('No onion, less spicy...').fill('Mild');
   await page.getByRole('button', { name: /Add to basket/ }).click();
-  await expect(page.getByRole('link', { name: /1 items · ₹141.75/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: /1 items · ₹147/ })).toBeVisible();
   await page.getByRole('link', { name: /Review Basket/ }).click();
-  await expect(page.getByText('Large, Cheese')).toBeVisible();
+  await expect(page.getByText('Large, Cheese, Sauce')).toBeVisible();
   await page.getByPlaceholder('Your Name (e.g. Rahul)').fill('Guest');
   await page.getByPlaceholder('10-digit WhatsApp / Mobile Number').fill('9876543210');
   await page.getByRole('button', { name: /Pay at Counter/ }).click();
@@ -78,6 +81,7 @@ test('takeaway modifier choice survives menu to counter checkout', async ({ page
   await expect.poll(() => requestBody?.items?.[0]?.selectedModifiers).toEqual([
     expect.objectContaining({ groupName: 'Size', name: 'Large', price: expect.any(Number) }),
     expect.objectContaining({ groupName: 'Extras', name: 'Cheese', price: expect.any(Number) }),
+    expect.objectContaining({ groupName: 'Extras', name: 'Sauce', price: expect.any(Number) }),
   ]);
   expect(requestBody.items[0]).toMatchObject({ menuItemId: 'meal-1', quantity: 1, notes: 'Mild' });
   await expect(page.getByText('Test order rejected')).toBeVisible();

@@ -72,11 +72,11 @@ test('owner dish editor validates price and preserves failed edits', async ({ pa
   const price = page.locator('input[type=number]');
   await price.fill('-1');
   await page.getByRole('button', { name: 'Save Dish' }).click();
-  await expect(page.locator('p[role=alert]')).toContainText('valid non-negative price');
+  await expect(page.getByRole('alert').filter({ hasText: 'valid non-negative price' })).toBeVisible();
   expect(payload).toBeUndefined();
   await price.fill('0');
   await page.getByRole('button', { name: 'Save Dish' }).click();
-  await expect(page.locator('p[role=alert]')).toContainText('Dish could not be saved');
+  await expect(page.getByRole('alert').filter({ hasText: 'Dish could not be saved' })).toBeVisible();
   expect(payload.price).toBe(0);
   await expect(page.getByRole('button', { name: 'Save Dish' })).toBeVisible();
 });

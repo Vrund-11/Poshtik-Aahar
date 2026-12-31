@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { db } from '@foodmart/database';
+import { Hono } from 'hono';
+import { signAccessToken } from '../lib/jwt';
+import { loyaltyRouter } from '../modules/loyalty/loyalty.controller';
 import { reserveOrderRewards, transitionOrderRewardReservation } from '../lib/rewardReservation';
 
 test('experimental transitions settle atomically, replay safely, and fail closed', async t => {
@@ -168,6 +171,22 @@ test('experimental transitions settle atomically, replay safely, and fail closed
   assert.equal((await db.customer.findUniqueOrThrow({ where: { id: reverse.customer.id } })).isActive, false);
   assert.equal((await db.rewardReservation.findUniqueOrThrow({ where: { orderId: reverse.order.id } })).state, 'CONSUMED');
   assert.equal(await db.loyaltyTransaction.count({ where: { orderId: reverse.order.id, type: 'REDEEMED' } }), 1);
+
+  // Exercise the real self-service deactivation route against a held reward.
+  const routeCase = await fixture();
+  const routeEmail = randomUUID() + '@example.invalid';
+  await db.customer.update({ where: { id: routeCase.customer.id }, data: { email: routeEmail } });
+  const routeToken = signAccessToken({ userId: routeCase.customer.id, email: routeEmail });
+  const app = new Hono();
+  app.route('/loyalty', loyaltyRouter);
+  await paid(routeCase.order.id);
+  const deactivateResponse = await app.request('/loyalty/me', {
+    method: 'DELETE', headers: { authorization: 'Bearer ' + routeToken },
+  });
+  assert.equal(deactivateResponse.status, 200);
+  await assert.rejects(transition(routeCase.order.id, 'CONSUMED'), /Inactive reward owner/);
+  assert.equal((await db.rewardCode.findUniqueOrThrow({ where: { id: routeCase.code.id } })).status, 'EXPIRED');
+  assert.equal((await db.rewardReservation.findUniqueOrThrow({ where: { orderId: routeCase.order.id } })).state, 'HELD');
 
   const uncertain = await fixture();
   await db.order.update({ where: { id: uncertain.order.id }, data: { status: 'CANCELLED' } });

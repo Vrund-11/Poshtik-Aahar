@@ -100,7 +100,7 @@ export default function TakeawayMenuPage() {
     const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
     if (!Array.isArray(parsed) || parsed.some((g: any) => !g || typeof g.name !== 'string' || !g.name.trim() || g.name === '__legacy_options__' ||
       (g.options !== undefined && (!Array.isArray(g.options) || g.options.some((o: any) => !o || typeof o.name !== 'string' || !o.name.trim()))))) throw new Error('Invalid modifiers');
-    const groups = parsed.filter((g: any) => Array.isArray(g.options));
+    const groups = parsed.filter((g: any) => Array.isArray(g.options)).map((g: any) => ({ ...g, maxSelections: g.maxSelections ?? g.options.length }));
     const flat = parsed.filter((g: any) => g.options === undefined);
     if (flat.length) groups.push({ name: '__legacy_options__', required: false, minSelections: 0, maxSelections: flat.length, options: flat });
     return groups;

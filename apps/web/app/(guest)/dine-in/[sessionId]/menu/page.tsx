@@ -167,7 +167,7 @@ export default function DineInMenuPage() {
     try {
       const parsed = Array.isArray(raw) ? raw : JSON.parse(raw);
       if (!Array.isArray(parsed)) return [];
-      const groups = parsed.filter((entry: any) => Array.isArray(entry?.options));
+      const groups = parsed.filter((entry: any) => Array.isArray(entry?.options)).map((entry: any) => ({ ...entry, maxSelections: entry.maxSelections ?? entry.options.length }));
       const flat = parsed.filter((entry: any) => entry && !('options' in entry));
       if (flat.length) groups.push({ name: '__legacy_options__', required: false, minSelections: 0, maxSelections: flat.length, options: flat });
       return groups;

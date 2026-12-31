@@ -149,7 +149,7 @@ function CounterPosContent() {
     const normalized = flat.length ? [...grouped, { name: '__legacy_options__', legacy: true, required: false, minSelections: 0, maxSelections: flat.length, options: flat }] : grouped;
     return normalized.map((g: any) => {
       const min = g?.minSelections ?? (g?.required ? 1 : 0);
-      const max = g?.maxSelections ?? 1;
+      const max = g?.maxSelections ?? g?.options?.length;
       if (!g || typeof g.name !== 'string' || !g.name.trim() || names.has(g.name.trim().toLowerCase()) ||
           (g.required !== undefined && typeof g.required !== 'boolean') ||
           !Array.isArray(g.options) || !g.options.length ||

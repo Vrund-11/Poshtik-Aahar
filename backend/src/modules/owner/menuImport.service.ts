@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { db } from '@foodmart/database';
 import { validateImageMagicBytes } from '../../lib/r2';
+import { auditModifierConfiguration } from '../../lib/modifierAudit';
 import { isValidSafeImageUrl, NAMED_AVATAR_VALUE } from '@foodmart/shared';
 
 export const MAX_MENU_IMAGE_BYTES = 2 * 1024 * 1024;
@@ -28,7 +29,7 @@ export const importedItemSchema = z.object({
   imageQuery: z.string().max(120).optional().nullable(),
   baseQuery: z.string().max(120).optional().nullable(),
   photoCandidates: z.array(z.string()).optional(),
-  modifiers: z.array(z.any()).optional().default([]),
+  modifiers: z.array(z.any()).optional(),
 });
 
 export const importedCategorySchema = z.object({
@@ -135,7 +136,7 @@ export function normalizeGeminiMenuPayload(raw: unknown): ImportedCategory[] {
         photoCandidates: Array.isArray(item?.photoCandidates)
           ? item.photoCandidates.filter((u: any) => typeof u === 'string' && isValidSafeImageUrl(u)).slice(0, 6)
           : undefined,
-        modifiers: Array.isArray(item?.modifiers) ? item.modifiers : [],
+        ...(Object.prototype.hasOwnProperty.call(item, 'modifiers') ? { modifiers: item.modifiers } : {}),
       });
     }
 
@@ -365,6 +366,14 @@ export async function commitImportedMenu(
   categories: ImportedCategory[],
   mode: 'ADD_ONLY' | 'UPSERT' = 'ADD_ONLY'
 ) {
+  // Validate the entire payload before any import write, including explicit clears.
+  for (const category of categories) {
+    for (const item of category.items) {
+      if (item.modifiers !== undefined && auditModifierConfiguration({ price: item.price, modifiers: item.modifiers }) === 'invalid') {
+        throw new MenuImportError(400, 'Modifier configuration is invalid. Check group names, prices and selection limits.');
+      }
+    }
+  }
   return db.$transaction(async (tx) => {
     const existingCats = await tx.menuCategory.findMany({
       where: { menuId },
@@ -430,7 +439,7 @@ export async function commitImportedMenu(
                 spiceLevel: item.spiceLevel ?? 0,
                 isChefSpecial: Boolean(item.isChefSpecial),
                 isBestseller: Boolean(item.isBestseller),
-                modifiers: JSON.stringify(item.modifiers || []),
+                ...(item.modifiers !== undefined ? { modifiers: JSON.stringify(item.modifiers) } : {}),
                 ...(keepCuratedPhoto ? {} : safeImg ? { imageUrl: safeImg } : {}),
               },
             });
