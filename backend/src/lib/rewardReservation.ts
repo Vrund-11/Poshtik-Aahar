@@ -160,9 +160,9 @@ export async function reserveOrderRewards(tx: Prisma.TransactionClient, orderId:
   const locked = await tx.$queryRaw<Array<{
     id: string; customerId: string | null; restaurantId: string;
     appliedRewardCodeId: string | null; loyaltyPointsUsed: Prisma.Decimal;
-    discountAmount: Prisma.Decimal; paymentStatus: string;
+    discountAmount: Prisma.Decimal; paymentStatus: string; status: string;
   }>>`SELECT id, "customerId", "restaurantId", "appliedRewardCodeId",
-       "loyaltyPointsUsed", "discountAmount", "paymentStatus" FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
+       "loyaltyPointsUsed", "discountAmount", "paymentStatus", status FROM "Order" WHERE id = ${orderId} FOR UPDATE`;
   const order = locked[0];
   if (!order || order.customerId !== initial.customerId ||
       order.restaurantId !== initial.restaurantId ||
@@ -170,11 +170,12 @@ export async function reserveOrderRewards(tx: Prisma.TransactionClient, orderId:
     throw new Error('Order reward context changed. Refresh the order.');
   }
   if (order.paymentStatus !== 'PENDING') throw new Error('Order payment is not pending');
+  if (order.status === 'CANCELLED') throw new Error('Cancelled order cannot reserve rewards');
   const points = new Prisma.Decimal(order.loyaltyPointsUsed);
   if (points.lt(0) || points.gt(order.discountAmount)) {
     throw new Error('Invalid booked reward points');
   }
-  if (points.isZero() && !order.appliedRewardCodeId) return null;
+
   if (points.gt(0) && !order.customerId) throw new Error('Reward wallet owner missing');
 
   const prior = await tx.rewardReservation.findUnique({ where: { orderId } });
@@ -186,6 +187,8 @@ export async function reserveOrderRewards(tx: Prisma.TransactionClient, orderId:
     }
     return prior;
   }
+
+  if (points.isZero() && !order.appliedRewardCodeId) return null;
 
   if (order.appliedRewardCodeId) {
     const codes = await tx.$queryRaw<Array<{

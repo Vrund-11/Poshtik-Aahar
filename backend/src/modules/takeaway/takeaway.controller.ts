@@ -142,6 +142,13 @@ router.post('/', optionalAuthMiddleware(), zValidator('json', placeTakeawayOrder
 
   const menuItemsMap = new Map(dbMenuItems.map((item) => [item.id, item]));
 
+  // Reject invalid selections before creating any order or payment.
+  try {
+    for (const item of items) resolveServerItemPricing(menuItemsMap.get(item.menuItemId)!, item.selectedModifiers);
+  } catch (error) {
+    return c.json({ success: false, message: error instanceof Error ? error.message : 'Invalid modifier selection' }, 400);
+  }
+
   // Calculate subtotal using actual DB prices + validated modifier prices
   let subtotal = 0;
   const orderItemsData = items.map((item) => {

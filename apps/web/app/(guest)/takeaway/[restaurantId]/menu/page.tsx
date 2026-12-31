@@ -153,8 +153,7 @@ export default function TakeawayMenuPage() {
         imageUrl: selectedItem.imageUrl,
         notes: itemNotes,
         selectedModifiers: Object.entries(selectedModifiers)
-          .map(([groupName, names]) => ({ groupName, name: names.join(', '), price: 0 }))
-          .filter((m) => m.name !== ''),
+          .flatMap(([groupName, names]) => names.map((name) => ({ groupName, name, price: 0 }))),
       },
       String(restaurantId)
     );

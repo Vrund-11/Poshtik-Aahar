@@ -21,7 +21,7 @@ const createOrderSchema = z.object({
         quantity: z.number().int().min(1).max(50),
         notes: z.string().optional(),
         selectedModifiers: z
-          .array(z.object({ name: z.string(), price: z.number() }))
+          .array(z.object({ name: z.string(), price: z.number(), group: z.string().optional(), groupName: z.string().optional() }))
           .optional(),
       })
     )

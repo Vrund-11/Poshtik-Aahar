@@ -1,6 +1,6 @@
 # Release readiness ledger
 
-Updated 2026-12-21 for draft PR #2 on `codex/v2-release-hardening`. The previously staged V2 work and the later hardening were saved as separate commits; the branch includes current `main`.
+Current status, 2026-12-30: candidate `15bc92b` is on `codex/v2-release-hardening`; `main` remains the older baseline and PR #2 is closed without merging at the owner's request. Product CI run 52800383647 passed its build, PostgreSQL regression, backup/restore and browser jobs; Rust experiment run 52800383660 also passed. Historical entries below describe earlier checkpoints; the active handoff takes precedence.
 
 ## Verified locally
 
@@ -20,7 +20,7 @@ Updated 2026-12-21 for draft PR #2 on `codex/v2-release-hardening`. The previous
 
 ## Open release gates
 
-1. **PR review and final CI:** draft PR #2 is open and mergeable. All three GitHub CI jobs passed on restore-drill head `ce606d4`; recheck after refund commits. Review the full diff and keep the PR draft until the release gates below are closed.
+1. **Candidate review and final CI:** no PR is open, as requested. Review the complete candidate and rerun all checks for the final commit; do not merge into `main` until the release gates below are closed.
 2. **Payment operations:** the owner review queue retains distinct capture observations, audited provider checks and a verified full-refund outcome for an individual capture. New distinct captures reopen review; complete safe whole-order resolution and test with real Razorpay **test** credentials. Synthetic transport cannot prove provider behavior. Live keys and real money remain disabled.
 3. **Refund handling:** the backend test-mode refund workflow and financial reporting are implemented, but `ENABLE_TEST_REFUNDS` remains off by default. Verify exact behavior with a real Razorpay test account, complete customer notification UX, and record the restaurant owner's credit-note decision and accountant-reviewed loyalty and GST policy before activation. The owner screen provides a provider-checked balance estimate and revalidates on submission. See `11-REFUNDS-AND-RECONCILIATION.md`.
 4. **Production-like environment:** select hosting and storage when needed, configure secrets, HTTPS, Redis, job scheduling, monitoring and off-host backups. The Linux disposable restore drill is now in CI, but a timed off-host restore on the selected host remains required. Oracle remains deferred.
@@ -32,9 +32,9 @@ Updated 2026-12-21 for draft PR #2 on `codex/v2-release-hardening`. The previous
 
 9. **Offline coordination:** settlements wait for unresolved related orders within one browser profile. Other devices, browser profiles and direct online writes are not coordinated. Reconcile queued work before settling elsewhere; exercise multi-device operation before release. See `18-OFFLINE-ORDERING.md`.
 
-10. **Loyalty and settlement correctness:** outstanding table-round completion is now atomic with close and tests cover wallet/code contention, deactivation, replay and rollback. Evaluation still precedes the transaction, so offer, tier and pricing settings may change before close. Takeaway and prepaid price rewards before capture or delivery and complete later outside this locking discipline; cross-path double spending, failed completion, disabled-config points and the 50% discount cap remain open. Define reservation, release and durable reconciliation across those flows, preserve captured snapshots, and test failure and concurrency before release.
+10. **Loyalty and settlement correctness:** table settlement and counter takeaway pickup use transactional reward checks; new prepaid wallet/code redemption is temporarily blocked before provider order creation. This is containment, not a full reservation lifecycle: quoted rewards can become unavailable, other writers do not honor experimental holds, and legacy captures require review. Complete coordinated reservations, consumption/release, refunds and late-capture reconciliation. Pricing configuration can change between evaluation and commit. Preserve booked payment snapshots and test cross-path failure and concurrency before release.
 
-12. **Guest identity:** anonymous phone-based guest upsert can update an existing customer name and link that profile to a session without identity proof. Correct this with explicit guest identity handling and test existing accounts before release.
+12. **Guest identity:** new anonymous QR, takeaway, reservation and POS phone contacts no longer establish customer identity by phone alone in the covered paths. Historical linked records cannot be reliably distinguished from authenticated associations and need evidence-based review; continue auditing other paths before release.
 
 11. **Stream authorization:** customer streams recheck active status before each event and heartbeat, fail closed on DB failure, and cap queued events. This reduces exposure, but an in-flight check/write can race deactivation and an idle stream closes only at a subsequent heartbeat. Measure database load and latency, test cross-worker behavior and reconnect/reconciliation after queue overflow, and define the required revocation guarantee.
 

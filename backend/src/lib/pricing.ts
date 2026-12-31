@@ -4,79 +4,64 @@ export interface ValidatedModifier {
   group?: string;
 }
 
-/**
- * Parses DB modifiers JSON (`[{ name, options: [{ name, price }] }]` or flat `[{ name, price }]`)
- * and validates client `selectedModifiers` strictly against server DB prices.
- */
+/** Resolve every selected modifier against the server menu, never client prices. */
 export function resolveServerItemPricing(
   dbItem: { price: any; modifiers?: any },
   rawSelected: any
 ): { unitPrice: number; normalizedModifiers: ValidatedModifier[] } {
   const basePrice = Number(dbItem.price || 0);
-  const optionLookup = new Map<string, ValidatedModifier>();
-
-  let parsedGroups: any[] = [];
-  if (Array.isArray(dbItem.modifiers)) {
-    parsedGroups = dbItem.modifiers;
-  } else if (typeof dbItem.modifiers === 'string' && dbItem.modifiers.trim()) {
+  let groups: any[] = [];
+  if (Array.isArray(dbItem.modifiers)) groups = dbItem.modifiers;
+  else if (typeof dbItem.modifiers === 'string' && dbItem.modifiers.trim()) {
     try {
-      const json = JSON.parse(dbItem.modifiers);
-      if (Array.isArray(json)) parsedGroups = json;
-    } catch {
-      parsedGroups = [];
-    }
+      const parsed = JSON.parse(dbItem.modifiers);
+      if (Array.isArray(parsed)) groups = parsed;
+    } catch { /* Invalid configuration cannot validate a selection. */ }
   }
 
-  for (const entry of parsedGroups) {
+  const options: ValidatedModifier[] = [];
+  for (const entry of groups) {
     if (!entry || typeof entry !== 'object') continue;
+    const group = typeof entry.name === 'string' ? entry.name.trim() : '';
     if (Array.isArray(entry.options)) {
-      const groupName = typeof entry.name === 'string' ? entry.name.trim() : undefined;
-      for (const opt of entry.options) {
-        if (!opt || typeof opt.name !== 'string') continue;
-        const optName = opt.name.trim();
-        const mod: ValidatedModifier = {
-          name: optName,
-          price: Math.max(0, Number(opt.price || 0)),
-          ...(groupName ? { group: groupName } : {}),
-        };
-        optionLookup.set(optName.toLowerCase(), mod);
-        if (groupName) {
-          optionLookup.set(`${groupName.toLowerCase()}::${optName.toLowerCase()}`, mod);
-        }
+      for (const option of entry.options) {
+        if (typeof option?.name !== 'string' || !option.name.trim()) continue;
+        options.push({ name: option.name.trim(), price: Math.max(0, Number(option.price || 0)), ...(group ? { group } : {}) });
       }
-    } else if (typeof entry.name === 'string') {
-      const optName = entry.name.trim();
-      optionLookup.set(optName.toLowerCase(), {
-        name: optName,
-        price: Math.max(0, Number(entry.price || 0)),
-      });
+    } else if (group) {
+      options.push({ name: group, price: Math.max(0, Number(entry.price || 0)) });
     }
   }
 
   const normalizedModifiers: ValidatedModifier[] = [];
-  const seenKeys = new Set<string>();
-  const selectedList = Array.isArray(rawSelected) ? rawSelected : [];
-
-  for (const sel of selectedList) {
-    if (!sel) continue;
-    const rawName = typeof sel === 'string' ? sel : sel.option || sel.name;
-    if (typeof rawName !== 'string' || !rawName.trim()) continue;
-    const optKey = rawName.trim().toLowerCase();
-    const grpKey =
-      typeof sel === 'object' && typeof sel.group === 'string'
-        ? `${sel.group.trim().toLowerCase()}::${optKey}`
-        : null;
-
-    const matched = (grpKey && optionLookup.get(grpKey)) || optionLookup.get(optKey);
-    if (!matched) continue;
-
-    const dedupeKey = `${matched.group || ''}::${matched.name.toLowerCase()}`;
-    if (seenKeys.has(dedupeKey)) continue;
-    seenKeys.add(dedupeKey);
-    normalizedModifiers.push(matched);
+  const seen = new Set<string>();
+  const lookup = (name: string, group: string | null) => options.filter((option) =>
+    option.name.toLowerCase() === name.toLowerCase() &&
+    (group === null || (option.group || '').toLowerCase() === group.toLowerCase())
+  );
+  for (const selected of Array.isArray(rawSelected) ? rawSelected : []) {
+    const name = typeof selected === 'string' ? selected : selected?.option || selected?.name;
+    const groupValue = typeof selected === 'object' && selected
+      ? selected.group ?? selected.groupName : undefined;
+    if (typeof name !== 'string' || !name.trim() ||
+        (groupValue !== undefined && (typeof groupValue !== 'string' || !groupValue.trim()))) {
+      throw new Error('Selected modifier is invalid. Refresh the menu and select it again.');
+    }
+    const group = typeof groupValue === 'string' ? groupValue.trim() : null;
+    const full = lookup(name.trim(), group);
+    // Legacy guest carts joined several options with commas. Only accept a split
+    // when every component has exactly one match and there is no full-name match.
+    const pieces = name.split(',').map((piece: string) => piece.trim());
+    const split = group !== null && pieces.length > 1 && pieces.every((piece: string) => piece && lookup(piece, group).length === 1)
+      ? pieces.map((piece: string) => lookup(piece, group)[0]) : [];
+    if (full.length > 1 || (full.length && split.length) || (!full.length && !split.length)) {
+      throw new Error('Selected modifier is unavailable or ambiguous. Refresh the menu and select it again.');
+    }
+    for (const matched of full.length ? full : split) {
+      const key = `${(matched.group || '').toLowerCase()}::${matched.name.toLowerCase()}`;
+      if (!seen.has(key)) { seen.add(key); normalizedModifiers.push(matched); }
+    }
   }
-
-  const modifierDelta = normalizedModifiers.reduce((sum, m) => sum + m.price, 0);
-  const unitPrice = Number((basePrice + modifierDelta).toFixed(2));
+  const unitPrice = Number((basePrice + normalizedModifiers.reduce((sum, m) => sum + m.price, 0)).toFixed(2));
   return { unitPrice, normalizedModifiers };
 }

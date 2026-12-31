@@ -1,5 +1,7 @@
 # PostiKK Aaharr — Shared Agent Context (`chitchat-context.md`)
 
+> 2026-12-30: modifier group pricing and unambiguous old cart compatibility implemented; focused takeaway API, 38 units and backend/web builds pass. Synthetic payment review reference warning and mocked browser tests pass. Experimental reservation edge cases tested but remain unwired. Pricing race, group constraints, further API/browser coverage and release gates remain open; see active handoff.
+
 > 2026-12-29: POS phone is contact-only for new orders; verified legacy reward capture webhook is acknowledged after durable review recording. Experimental local reservation consume/release remains unwired. Three focused isolated database tests pass and join CI; builds and 37 units pass. Historical identity, reward lifecycle, reconciliation and other release gates remain open; see active handoff.
 
 > 2026-12-29: prepaid wallet/code redemption temporarily disabled before provider call; verified legacy reward-discounted captures enter review without repricing, tested with mock duplicate/distinct and missing-attempt cases. Anonymous takeaway phone now contact-only; identity tests pass. Durable reservations, POS identity, real provider and reconciliation UX remain open; see handoff.

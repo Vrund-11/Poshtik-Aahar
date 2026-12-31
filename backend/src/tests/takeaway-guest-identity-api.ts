@@ -77,4 +77,28 @@ test('guest takeaway contact does not claim an existing customer account', async
   assert.equal(replay.status, 200);
   assert.equal((await replay.json() as any).data.id, ownData.data.id);
   assert.equal((await place({ ...base, guestName: 'A', guestPhone: 'abcdefghij' })).status, 400);
+
+  // Saved carts from older guest clients used groupName and joined options.
+  await db.menuItem.update({ where: { id: item.id }, data: { modifiers: JSON.stringify([
+    { name: 'Sauce', options: [{ name: 'Mild', price: 5 }, { name: 'Hot', price: 10 }] },
+    { name: 'Size', options: [{ name: 'Mild', price: 20 }] },
+  ]) } });
+  const cart = (selectedModifiers: unknown[]) => ({
+    ...base, guestName: 'Visitor', guestPhone: phone, items: [{ menuItemId: item.id, quantity: 1, selectedModifiers }],
+    clientIdempotencyKey: randomUUID(),
+  });
+  const legacy = await place(cart([{ groupName: 'Sauce', name: 'Mild, Hot', price: 0 }]));
+  const legacyBody: any = await legacy.json();
+  assert.equal(legacy.status, 200, JSON.stringify(legacyBody));
+  const legacyData: any = legacyBody.data;
+  assert.equal(Number(legacyData.subtotal), 115);
+  const saved = await db.order.findUniqueOrThrow({ where: { id: legacyData.id }, include: { items: true } });
+  assert.equal(JSON.parse(saved.items[0].selectedModifiers as string).length, 2);
+  const beforeInvalid = await db.order.count({ where: { restaurantId: restaurant.id } });
+  const invalid = await place(cart([{ group: 'Size', name: 'Hot', price: 0 }]));
+  assert.equal(invalid.status, 400);
+  assert.match((await invalid.json() as any).message, /modifier/i);
+  const ambiguous = await place(cart([{ name: 'Mild', price: 0 }]));
+  assert.equal(ambiguous.status, 400);
+  assert.equal(await db.order.count({ where: { restaurantId: restaurant.id } }), beforeInvalid);
 });

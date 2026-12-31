@@ -176,6 +176,7 @@ export default function PaymentReviewPage() {
           <p className="text-sm font-semibold text-primary">{items.length} checkout{items.length === 1 ? '' : 's'} need review</p>
           {items.map(item => {
             const events = item.events || [];
+            const syntheticLegacyReceipt = item.receipt === `legacy_reward_review:${item.orderId}`;
             const paymentIds = Array.from(new Set(
               [item.reviewPaymentId, ...(item.capturePaymentIds || []), ...events.map(event => event.paymentId)]
                 .filter((id): id is string => Boolean(id) && /^pay_[A-Za-z0-9]+$/.test(id!))
@@ -196,12 +197,17 @@ export default function PaymentReviewPage() {
                 </div>
                 <dl className="mt-3 grid gap-x-6 gap-y-2 break-all text-xs text-amber-950 sm:grid-cols-2">
                   <div><dt className="font-semibold">Foodmart order</dt><dd>{item.orderId}</dd></div>
-                  <div><dt className="font-semibold">Gateway receipt</dt><dd>{item.receipt}</dd></div>
+                  <div><dt className="font-semibold">{syntheticLegacyReceipt ? 'Foodmart review reference' : 'Gateway receipt'}</dt><dd>{item.receipt}</dd></div>
                   {item.providerOrderId && <div><dt className="font-semibold">Razorpay order</dt><dd>{item.providerOrderId}</dd></div>}
                   {item.reviewPaymentId && <div><dt className="font-semibold">Latest payment to review</dt><dd>{item.reviewPaymentId}</dd></div>}
                   <div><dt className="font-semibold">Order state</dt><dd>{item.order.status} · {item.order.paymentStatus}</dd></div>
                   <div><dt className="font-semibold">Last updated</dt><dd>{new Date(item.updatedAt).toLocaleString()}</dd></div>
                 </dl>
+                {syntheticLegacyReceipt && (
+                  <p className="mt-3 rounded-lg border border-amber-400 bg-white p-3 text-xs text-amber-950">
+                    This reference was created by Foodmart; it is not the original Razorpay receipt. Independently verify the original receipt and merchant account before deciding how to resolve this payment. The current account configuration does not establish the historical merchant.
+                  </p>
+                )}
 
                 <section className="mt-4 border-t border-amber-300 pt-3" aria-label="Payment review events">
                   <h3 className="font-semibold text-amber-950">Review history</h3>

@@ -45,6 +45,19 @@ test('reservation core serializes wallet holds and reserves a code once', async 
   assert.equal(retry?.id, held[0].id);
   assert.equal(Number((await db.loyaltyAccount.findUniqueOrThrow({ where: { customerId: walletOwner.id } })).totalPoints), 100);
 
+  // Removing rewards from an existing order must not orphan its durable hold.
+  await db.order.update({ where: { id: held[0].orderId }, data: { loyaltyPointsUsed: 0 } });
+  await assert.rejects(db.$transaction(tx => reserveOrderRewards(tx, held[0].orderId)), /different details/);
+  assert.equal((await db.rewardReservation.findUniqueOrThrow({ where: { orderId: held[0].orderId } })).state, 'HELD');
+  await db.order.update({ where: { id: held[0].orderId }, data: { loyaltyPointsUsed: 80 } });
+
+  const cancelled = await makeOrder(20);
+  await db.order.update({ where: { id: cancelled.id }, data: { status: 'CANCELLED' } });
+  await assert.rejects(db.$transaction(tx => reserveOrderRewards(tx, cancelled.id)), /Cancelled order/);
+  assert.equal(await db.rewardReservation.count({ where: { orderId: cancelled.id } }), 0);
+  const noRewards = await makeOrder(0);
+  assert.equal(await db.$transaction(tx => reserveOrderRewards(tx, noRewards.id)), null);
+
   const first = await makeOrder(0, code.id);
   const second = await makeOrder(0, code.id);
   const codes = await Promise.allSettled([

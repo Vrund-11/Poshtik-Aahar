@@ -204,11 +204,30 @@ test('resolveServerItemPricing rejects client price tampering and resolves valid
   };
   const { unitPrice, normalizedModifiers } = resolveServerItemPricing(dbItem, [
     { name: 'Extra Cheese', price: 1 },
-    { name: 'Fake Free Topping', price: 0 },
   ]);
   assert.equal(unitPrice, 220);
   assert.equal(normalizedModifiers.length, 1);
   assert.equal(normalizedModifiers[0].price, 40);
+});
+
+test('modifier pricing respects groups, legacy carts, and ambiguity', () => {
+  const item = { price: 100, modifiers: [
+    { name: 'Sauce', options: [{ name: 'Mild', price: 5 }, { name: 'Hot', price: 10 }] },
+    { name: 'Size', options: [{ name: 'Mild', price: 20 }] },
+  ] };
+  const result = resolveServerItemPricing(item, [
+    { groupName: 'Sauce', name: 'Mild, Hot', price: 0 },
+    { group: 'Size', name: 'Mild', price: 0 },
+  ]);
+  assert.equal(result.unitPrice, 135);
+  assert.equal(result.normalizedModifiers.length, 3);
+  assert.throws(() => resolveServerItemPricing(item, [{ name: 'Mild' }]), /ambiguous/);
+  assert.throws(() => resolveServerItemPricing(item, [{ group: 'Size', name: 'Hot' }]), /unavailable/);
+  assert.throws(() => resolveServerItemPricing(item, [{ name: 'Unknown' }]), /unavailable/);
+  const commaName = { price: 0, modifiers: [{ name: 'Choice', options: [
+    { name: 'A, B', price: 9 }, { name: 'A', price: 2 }, { name: 'B', price: 3 },
+  ] }] };
+  assert.throws(() => resolveServerItemPricing(commaName, [{ groupName: 'Choice', name: 'A, B' }]), /ambiguous/);
 });
 
 test('getIstDayRange produces accurate IST-to-UTC 24h day bounds', () => {

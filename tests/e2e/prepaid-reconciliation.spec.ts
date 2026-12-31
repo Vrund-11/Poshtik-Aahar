@@ -1,5 +1,30 @@
 import { test, expect } from '@playwright/test';
 
+test('legacy payment review distinguishes a synthetic reference from a gateway receipt', async ({ page }) => {
+  await page.route('**/auth/staff/me', route => route.fulfill({ json: {
+    success: true, data: { id: 'owner-test', name: 'Owner', email: 'owner@example.test',
+      role: 'OWNER', restaurantId: 'restaurant-test', setupCompleted: true },
+  } }));
+  const item = (id: string, receipt: string) => ({
+    receipt, orderId: id, providerOrderId: 'order_test1', reviewPaymentId: 'pay_test1',
+    capturePaymentIds: ['pay_test1'], reason: 'REWARD_RECONCILIATION_REQUIRED',
+    updatedAt: '2026-12-29T12:00:00Z', events: [],
+    order: { id, type: 'TAKEAWAY', status: 'PENDING', paymentStatus: 'PENDING',
+      totalAmount: 100, createdAt: '2026-12-29T12:00:00Z', tokenNumber: null },
+  });
+  await page.route('**/payments/review', route => route.fulfill({ json: {
+    success: true, data: [item('legacy-1', 'legacy_reward_review:legacy-1'), item('normal-1', 'fm_normal1')],
+  } }));
+  await page.goto('/owner/payment-review');
+  const legacy = page.locator('article').filter({ hasText: 'legacy-1' });
+  const normal = page.locator('article').filter({ hasText: 'normal-1' });
+  await expect(legacy.getByText('Foodmart review reference')).toBeVisible();
+  await expect(legacy.getByText('it is not the original Razorpay receipt', { exact: false })).toBeVisible();
+  await expect(legacy.getByText('current account configuration does not establish the historical merchant', { exact: false })).toBeVisible();
+  await expect(normal.getByText('Gateway receipt')).toBeVisible();
+  await expect(normal.getByText('Foodmart review reference')).toHaveCount(0);
+});
+
 test('owner confirms original prepaid charge evidence before restoration', async ({ page }) => {
   let submitted: any = null;
   await page.route('**/auth/staff/me', route => route.fulfill({ json: {
