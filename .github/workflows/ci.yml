@@ -50,7 +50,7 @@ jobs:
       - name: Run unit & hardening tests
         run: |
           npm test
-          ./node_modules/.bin/tsx --test backend/src/tests/oneshot-ticket-memory-unit.ts backend/src/tests/oneshot-ticket-unavailable-unit.ts
+          ./node_modules/.bin/tsx --test backend/src/tests/oneshot-ticket-memory-unit.ts backend/src/tests/oneshot-ticket-unavailable-unit.ts backend/src/tests/modifier-audit-unit.ts
 
       - name: Build backend & web
         run: |
@@ -131,6 +131,7 @@ jobs:
             "foodmart_reward_evaluation_ci:backend/src/tests/reward-evaluation-safety-api.ts:test"
             "foodmart_guest_profile_ci:backend/src/tests/guest-profile-name-api.ts:test"
             "foodmart_guest_identity_qr_ci:backend/src/tests/qr-guest-identity-api.ts:test"
+            "foodmart_modifier_audit_ci:backend/src/tests/modifier-audit-api.ts:test"
             "foodmart_reservation_identity_ci:backend/src/tests/reservation-identity-api.ts:test"
             "foodmart_takeaway_guest_identity_ci:backend/src/tests/takeaway-guest-identity-api.ts:test"
             "foodmart_reward_reservation_core_ci:backend/src/tests/reward-reservation-core-api.ts:test"

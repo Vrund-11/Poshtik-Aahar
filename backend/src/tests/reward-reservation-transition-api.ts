@@ -114,6 +114,26 @@ test('experimental transitions settle atomically, replay safely, and fail closed
   assert.equal(Number((await db.loyaltyAccount.findUniqueOrThrow({ where: { customerId: deactivated.customer.id } })).totalPoints), 100);
   assert.equal((await db.rewardCode.findUniqueOrThrow({ where: { id: deactivated.code.id } })).status, 'ACTIVE');
 
+  // Deactivation commits first while consumption waits on the same owner row.
+  const race = await fixture();
+  await paid(race.order.id);
+  let locked!: () => void;
+  let unlock!: () => void;
+  const rowLocked = new Promise<void>(resolve => { locked = resolve; });
+  const finishDeactivation = new Promise<void>(resolve => { unlock = resolve; });
+  const deactivate = db.$transaction(async tx => {
+    await tx.customer.update({ where: { id: race.customer.id }, data: { isActive: false } });
+    locked();
+    await finishDeactivation;
+  });
+  await rowLocked;
+  const consume = transition(race.order.id, 'CONSUMED');
+  unlock();
+  await deactivate;
+  await assert.rejects(consume, /Inactive reward owner/);
+  assert.equal((await db.rewardReservation.findUniqueOrThrow({ where: { orderId: race.order.id } })).state, 'HELD');
+  assert.equal(await db.loyaltyTransaction.count({ where: { orderId: race.order.id } }), 0);
+
   const uncertain = await fixture();
   await db.order.update({ where: { id: uncertain.order.id }, data: { status: 'CANCELLED' } });
   await db.paymentAttempt.create({ data: {

@@ -138,6 +138,10 @@ export default function TakeawayMenuPage() {
     }
   };
 
+  const selectedExtraCost = selectedItem ? parseModifierGroups(selectedItem.modifiers).reduce((sum, group) =>
+    sum + (selectedModifiers[group.name] || []).reduce((total, name) =>
+      total + Number(group.options.find((option) => option.name === name)?.price || 0), 0), 0) : 0;
+
   const handleAddToCartClick = () => {
     if (!selectedItem || !restaurantId) return;
     try {
@@ -418,7 +422,7 @@ export default function TakeawayMenuPage() {
                 </button>
               </div>
               <Button onClick={handleAddToCartClick} size="lg">
-                Add to basket · ₹{Number(selectedItem.price) * itemQuantity}
+                Add to basket · ₹{(Number(selectedItem.price) + selectedExtraCost) * itemQuantity}
               </Button>
             </div>
           </div>

@@ -65,6 +65,7 @@ test('takeaway modifier choice survives menu to counter checkout', async ({ page
   await page.getByRole('button', { name: 'Customize & Add' }).click();
   await page.getByLabel('Large').check();
   await page.getByLabel('Cheese').check();
+  await expect(page.getByRole('button', { name: 'Add to basket · ₹135' })).toBeVisible();
   await page.getByPlaceholder('No onion, less spicy...').fill('Mild');
   await page.getByRole('button', { name: /Add to basket/ }).click();
   await expect(page.getByRole('link', { name: /1 items · ₹141.75/ })).toBeVisible();
