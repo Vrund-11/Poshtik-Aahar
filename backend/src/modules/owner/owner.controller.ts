@@ -37,6 +37,7 @@ import { encryptSecret } from '../../lib/crypto';
 import { generateRestaurantExportWorkbook } from './export.service';
 import { getOnboardingReadiness } from './onboarding.service';
 import { getPublicVapidKey } from '../../lib/push';
+import { auditModifierConfiguration } from '../../lib/modifierAudit';
 import {
   commitImportedMenu,
   extractMenuFromImage,
@@ -639,6 +640,9 @@ router.post('/menus/items', zValidator('json', menuItemSchema.extend({ categoryI
     return c.json({ success: false, message: 'Invalid categoryId or unauthorized' });
   }
 
+  if (auditModifierConfiguration({ price: body.price, modifiers: body.modifiers }) === 'invalid') {
+    return c.json({ success: false, message: 'Modifier configuration is invalid. Check group names, prices and selection limits.' }, 400);
+  }
   const dietaryType = body.dietaryType || (body.isVeg === false ? 'NON_VEG' : 'VEG');
   const item = await db.menuItem.create({
     data: {
@@ -660,10 +664,15 @@ router.post('/menus/items', zValidator('json', menuItemSchema.extend({ categoryI
   return c.json({ success: true, message: 'Menu item created successfully', data: item });
 });
 
-router.patch('/menus/items/:id', zValidator('json', menuItemSchema.partial()), async (c) => {
+router.patch('/menus/items/:id', zValidator('json', menuItemSchema.partial().extend({ expectedModifiers: z.any().optional() })), async (c) => {
   const restaurantId = c.get('restaurantId' as any);
   const id = c.req.param('id');
   const body = c.req.valid('json');
+  // Zod defaults can populate omitted fields even on a partial update.
+  const rawBody = await c.req.json();
+  for (const key of Object.keys(body)) {
+    if (!Object.prototype.hasOwnProperty.call(rawBody, key)) delete (body as Record<string, unknown>)[key];
+  }
 
   const item = await db.menuItem.findFirst({
     where: {
@@ -679,7 +688,14 @@ router.patch('/menus/items/:id', zValidator('json', menuItemSchema.partial()), a
     return c.json({ success: false, message: 'Menu item not found or unauthorized' });
   }
 
-  const updateData: any = { ...body };
+  if (body.modifiers !== undefined && auditModifierConfiguration({ price: body.price ?? item.price, modifiers: body.modifiers }) === 'invalid') {
+    return c.json({ success: false, message: 'Modifier configuration is invalid. Check group names, prices and selection limits.' }, 400);
+  }
+  const { expectedModifiers, ...updateFields } = body;
+  if (expectedModifiers !== undefined && body.modifiers === undefined) {
+    return c.json({ success: false, message: 'Expected modifiers require a modifier update.' }, 400);
+  }
+  const updateData: any = { ...updateFields };
   if (body.dietaryType) {
     updateData.isVeg = body.dietaryType === 'VEG';
   } else if (typeof body.isVeg === 'boolean') {
@@ -689,10 +705,18 @@ router.patch('/menus/items/:id', zValidator('json', menuItemSchema.partial()), a
     updateData.modifiers = JSON.stringify(body.modifiers);
   }
 
-  const updated = await db.menuItem.update({
-    where: { id },
-    data: updateData,
-  });
+  let updated;
+  if (expectedModifiers !== undefined) {
+    const result = await db.menuItem.updateMany({
+      where: { id, category: { menu: { restaurantId } }, modifiers: { equals: expectedModifiers === null ? Prisma.JsonNull : expectedModifiers } },
+      data: updateData,
+    });
+    if (result.count !== 1) return c.json({ success: false, message: 'Menu options changed. Refresh and try again.' }, 409);
+    updated = await db.menuItem.findUniqueOrThrow({ where: { id } });
+  } else {
+    // Legacy clients remain supported but cannot detect concurrent option edits.
+    updated = await db.menuItem.update({ where: { id }, data: updateData });
+  }
 
   await invalidateMenuCache(restaurantId);
 

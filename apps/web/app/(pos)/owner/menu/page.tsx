@@ -5,6 +5,7 @@ import { api, getCookie } from '@foodmart/shared';
 import { useAuth } from '../../context/AuthContext';
 import { BranchMenuSyncCard } from '../_components/BranchMenuSyncCard';
 import { MenuImportModal } from '../_components/MenuImportModal';
+import { ModifierEditor } from './ModifierEditor';
 import { Badge, Button, EmptyState, PageHeader } from '@/components/ui';
 import { DietaryDot, DishPhoto, compressImageForUpload } from '@/components/DishPhoto';
 
@@ -19,6 +20,7 @@ interface MenuItem {
   spiceLevel?: number;
   imageUrl?: string | null;
   categoryId?: string;
+  modifiers?: unknown;
 }
 
 interface Category {
@@ -329,6 +331,7 @@ export default function MenuManagementPage() {
                 </button>
               </div>
               {editError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-700">{editError}</p>}
+              <ModifierEditor key={editingItem.id} itemId={editingItem.id} raw={editingItem.modifiers} onSaved={() => { setEditingItem(null); void loadMenu(); }} />
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="font-semibold text-[#5B4B41] block mb-1">Dish Name</label>

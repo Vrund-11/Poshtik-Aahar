@@ -77,6 +77,19 @@ test('experimental transitions settle atomically, replay safely, and fail closed
   await assert.rejects(transition(pendingPayment.order.id, 'RELEASED'), /unpaid cancelled/);
   assert.equal((await db.rewardReservation.findUniqueOrThrow({ where: { orderId: pendingPayment.order.id } })).state, 'HELD');
 
+  const changedRelease = await fixture();
+  await db.order.update({ where: { id: changedRelease.order.id }, data: { status: 'CANCELLED' } });
+  await transition(changedRelease.order.id, 'RELEASED');
+  await db.payment.create({ data: { orderId: changedRelease.order.id, amount: 410, method: 'UPI', status: 'PENDING' } });
+  await assert.rejects(transition(changedRelease.order.id, 'RELEASED'), /reconciliation/);
+
+  const changedConsume = await fixture();
+  await paid(changedConsume.order.id);
+  await transition(changedConsume.order.id, 'CONSUMED');
+  await db.payment.update({ where: { orderId: changedConsume.order.id }, data: { amount: 409 } });
+  await assert.rejects(transition(changedConsume.order.id, 'CONSUMED'), /reconciliation/);
+  assert.equal(await db.loyaltyTransaction.count({ where: { orderId: changedConsume.order.id, type: 'REDEEMED' } }), 1);
+
   const badAmount = await fixture();
   await paid(badAmount.order.id, 409);
   await assert.rejects(transition(badAmount.order.id, 'CONSUMED'), /confirmed full/);

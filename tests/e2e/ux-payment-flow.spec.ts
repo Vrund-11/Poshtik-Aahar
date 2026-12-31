@@ -6,6 +6,55 @@ test.beforeEach(async ({ page }) => {
       body: JSON.stringify({ success: false, data: null }) }));
 });
 
+test('owner can add options when the current value is null', async ({ page }) => {
+  await page.route('**/api/v1/auth/staff/me', route => route.fulfill({ json: { success: true, data: { id: 'owner', role: 'OWNER', restaurantId: 'r', setupCompleted: true } } }));
+  await page.route('**/api/v1/owner/menus/categories', route => route.fulfill({ json: { success: true, data: [{ id: 'c', name: 'Meals', isActive: true, items: [{ id: 'i', name: 'Dish', price: 100, isAvailable: true, modifiers: null }] }] } }));
+  let sent: any;
+  await page.route('**/api/v1/owner/menus/items/i', async route => { sent = route.request().postDataJSON(); await route.fulfill({ json: { success: true } }); });
+  await page.goto('/owner/menu');
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByRole('button', { name: 'Add option group' }).click();
+  await page.getByLabel('Name 1', { exact: true }).fill('Size');
+  await page.getByLabel('Option name 1 1').fill('Regular');
+  await page.getByRole('button', { name: 'Save options' }).click();
+  await expect.poll(() => sent).toBeTruthy();
+  expect(sent.expectedModifiers).toBeNull();
+  expect(sent.modifiers[0].options).toEqual([{ name: 'Regular', price: 0 }]);
+});
+
+test('owner saves options with an omitted maximum without changing it', async ({ page }) => {
+  await page.route('**/api/v1/auth/staff/me', route => route.fulfill({ json: { success: true, data: { id: 'owner', role: 'OWNER', restaurantId: 'r', setupCompleted: true } } }));
+  const raw = JSON.stringify([{ name: 'Extras', options: [{ name: 'Butter', price: 5 }, { name: 'Jam', price: 10 }] }]);
+  await page.route('**/api/v1/owner/menus/categories', route => route.fulfill({ json: { success: true, data: [{ id: 'c', name: 'Meals', isActive: true, items: [{ id: 'i', name: 'Dish', price: 100, isAvailable: true, modifiers: raw }] }] } }));
+  let sent: any;
+  await page.route('**/api/v1/owner/menus/items/i', async route => { sent = route.request().postDataJSON(); await route.fulfill({ json: { success: true } }); });
+  await page.goto('/owner/menu');
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await expect(page.getByLabel('Maximum 1')).toHaveValue('');
+  await page.getByLabel('Option price 1 1').fill('6');
+  await page.getByRole('button', { name: 'Save options' }).click();
+  await expect.poll(() => sent).toBeTruthy();
+  expect(sent.expectedModifiers).toBe(raw);
+  expect(sent.modifiers[0].maxSelections).toBeUndefined();
+  expect(sent.modifiers[0].options).toEqual([{ name: 'Butter', price: 6 }, { name: 'Jam', price: 10 }]);
+});
+
+test('owner options preserve the original on conflict', async ({ page }) => {
+  await page.route('**/api/v1/auth/staff/me', route => route.fulfill({ json: { success: true, data: { id: 'owner', role: 'OWNER', restaurantId: 'r', setupCompleted: true } } }));
+  const raw = JSON.stringify([{ name: 'Extras', required: false, minSelections: 0, maxSelections: 1, options: [{ name: 'Butter', price: 5 }] }]);
+  await page.route('**/api/v1/owner/menus/categories', route => route.fulfill({ json: { success: true, data: [{ id: 'c', name: 'Meals', isActive: true, items: [{ id: 'i', name: 'Dish', price: 100, isAvailable: true, modifiers: raw }] }] } }));
+  let sent: any;
+  await page.route('**/api/v1/owner/menus/items/i', async route => { sent = route.request().postDataJSON(); await route.fulfill({ status: 409, json: { success: false, message: 'Menu options changed. Refresh and try again.' } }); });
+  await page.goto('/owner/menu');
+  await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Option price 1 1').fill('10');
+  await page.getByRole('button', { name: 'Save options' }).click();
+  await expect(page.getByText('Menu options changed. Refresh and try again.')).toBeVisible();
+  expect(sent.expectedModifiers).toBe(raw);
+  expect(sent.modifiers[0].options).toEqual([{ name: 'Butter', price: 10 }]);
+  await expect(page.getByLabel('Option price 1 1')).toHaveValue('10');
+});
+
 test('owner dish editor validates price and preserves failed edits', async ({ page }) => {
   await page.route('**/api/v1/auth/staff/me', route => route.fulfill({ json: { success: true, data: {
     id: 'owner-ux', name: 'Owner', role: 'OWNER', restaurantId: 'restaurant-ux', setupCompleted: true,

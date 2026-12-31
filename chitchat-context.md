@@ -1,5 +1,7 @@
 # PostiKK Aaharr — Shared Agent Context (`chitchat-context.md`)
 
+> 2026-12-31: owner modifier API validates and supports CAS, partial PATCH preserves omitted fields; isolated owner test covers null/conflict/tenant. Guided owner editor has mocked success/conflict/null tests. Legacy clients/import/sync remain unguarded; pricing race and reward reconciliation remain open. See handoff.
+
 > 2026-12-31: isolated QR test reproduces stale menu price after an intervening update; not fixed, test excluded from CI. Coordinated writer/order locking needed. Owner dish editor zero-price and failed-save UX corrected; mocked test passes. Experimental reverse-order reservation/deactivation test passes; real API concurrency remains open. See handoff.
 
 > 2026-12-31: added read-only scoped modifier audit CLI and isolated tenant/no-mutation tests; no real data scanned. Takeaway basket estimate includes modifier prices. Experimental deactivation-first reservation test passes; broader lock ordering, pricing race and release gates remain open. See handoff.

@@ -50,6 +50,14 @@ export async function transitionOrderRewardReservation(
     if (order.type !== 'TAKEAWAY' || order.gatewayOrderId || order.gatewayPaymentId || order.paymentAttempt) {
       throw new Error('Gateway or unsupported order requires reconciliation');
     }
+    if (target === 'RELEASED' && (order.status !== 'CANCELLED' || order.paymentStatus === 'CONFIRMED' || order.payment)) {
+      throw new Error('Released reservation requires reconciliation');
+    }
+    if (target === 'CONSUMED' && (order.status !== 'DELIVERED' || order.paymentStatus !== 'CONFIRMED' ||
+        !order.payment || order.payment.status !== 'CONFIRMED' || !order.payment.confirmedAt ||
+        !order.payment.amount.eq(order.totalAmount))) {
+      throw new Error('Consumed reservation requires reconciliation');
+    }
     return hold;
   }
   if (hold.state !== 'HELD') throw new Error('Reservation already finalized differently');
