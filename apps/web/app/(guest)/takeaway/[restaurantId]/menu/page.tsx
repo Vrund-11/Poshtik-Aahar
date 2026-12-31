@@ -95,14 +95,28 @@ export default function TakeawayMenuPage() {
     }
   }, [categories, selectedCategory]);
 
+  const parseModifierGroups = (raw: string | undefined): ModifierGroup[] => {
+    if (!raw) return [];
+    const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!Array.isArray(parsed) || parsed.some((g: any) => !g || typeof g.name !== 'string' || !g.name.trim() || g.name === '__legacy_options__' ||
+      (g.options !== undefined && (!Array.isArray(g.options) || g.options.some((o: any) => !o || typeof o.name !== 'string' || !o.name.trim()))))) throw new Error('Invalid modifiers');
+    const groups = parsed.filter((g: any) => Array.isArray(g.options));
+    const flat = parsed.filter((g: any) => g.options === undefined);
+    if (flat.length) groups.push({ name: '__legacy_options__', required: false, minSelections: 0, maxSelections: flat.length, options: flat });
+    return groups;
+  };
+
   const handleOpenItem = (item: MenuItem) => {
+    try { parseModifierGroups(item.modifiers); } catch {
+      alert('Modifier configuration is invalid. Please ask the restaurant to update its menu.'); return;
+    }
     setSelectedItem(item);
     setItemQuantity(1);
     setItemNotes('');
     const initialMods: Record<string, string[]> = {};
     if (item.modifiers) {
       try {
-        const groups: ModifierGroup[] = JSON.parse(item.modifiers);
+        const groups = parseModifierGroups(item.modifiers);
         groups.forEach((g) => {
           initialMods[g.name] =
             g.required && g.maxSelections === 1 && g.options.length > 0 ? [g.options[0].name] : [];
@@ -135,7 +149,7 @@ export default function TakeawayMenuPage() {
     let extraCost = 0;
     if (selectedItem.modifiers) {
       try {
-        const groups: ModifierGroup[] = JSON.parse(selectedItem.modifiers);
+        const groups = parseModifierGroups(selectedItem.modifiers);
         for (const g of groups) {
           const selected = selectedModifiers[g.name] || [];
           const minimum = Math.max(g.required ? 1 : 0, Number.isInteger(g.minSelections) ? g.minSelections : 0);
@@ -160,7 +174,7 @@ export default function TakeawayMenuPage() {
         imageUrl: selectedItem.imageUrl,
         notes: itemNotes,
         selectedModifiers: Object.entries(selectedModifiers)
-          .flatMap(([groupName, names]) => names.map((name) => ({ groupName, name, price: 0 }))),
+          .flatMap(([groupName, names]) => names.map((name) => ({ ...(groupName === '__legacy_options__' ? {} : { groupName }), name, price: 0 }))),
       },
       String(restaurantId)
     );
@@ -333,11 +347,11 @@ export default function TakeawayMenuPage() {
 
             {selectedItem.modifiers && (() => {
               try {
-                const groups: ModifierGroup[] = JSON.parse(selectedItem.modifiers);
+                const groups = parseModifierGroups(selectedItem.modifiers);
                 return groups.map((g) => (
                   <div key={g.name} className="space-y-2">
                     <div className="flex items-center justify-between">
-                      <span className="font-semibold text-[#1F1B10]">{g.name}</span>
+                      <span className="font-semibold text-[#1F1B10]">{g.name === '__legacy_options__' ? 'Additional options' : g.name}</span>
                       {g.required && <span className="text-[10px] font-semibold text-[#B02F00]">Required</span>}
                     </div>
                     <div className="space-y-1.5">

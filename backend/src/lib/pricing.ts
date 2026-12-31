@@ -31,12 +31,31 @@ export function resolveServerItemPricing(
   }
 
   const options: ValidatedModifier[] = [];
+  const groupNames = new Set<string>();
+  const invalidConfig = () => { throw new Error('Modifier configuration is invalid. Ask the restaurant to update its menu.'); };
   for (const entry of groups) {
-    if (!entry || typeof entry !== 'object') continue;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) invalidConfig();
     const group = typeof entry.name === 'string' ? entry.name.trim() : '';
-    if (Array.isArray(entry.options)) {
+    if (!group) invalidConfig();
+    if ('options' in entry) {
+      if (!Array.isArray(entry.options) || !entry.options.length) invalidConfig();
+      const key = group.toLowerCase();
+      if (groupNames.has(key)) invalidConfig();
+      groupNames.add(key);
+      if (entry.required !== undefined && typeof entry.required !== 'boolean') invalidConfig();
+      for (const limit of [entry.minSelections, entry.maxSelections]) {
+        if (limit !== undefined && (!Number.isInteger(limit) || limit < 0)) invalidConfig();
+      }
+      const minimum = Math.max(entry.required === true ? 1 : 0, entry.minSelections ?? 0);
+      if (entry.maxSelections !== undefined &&
+          (entry.maxSelections < 1 || minimum > entry.maxSelections || entry.maxSelections > entry.options.length)) invalidConfig();
+      if (minimum > entry.options.length) invalidConfig();
+      const optionNames = new Set<string>();
       for (const option of entry.options) {
-        if (typeof option?.name !== 'string' || !option.name.trim()) continue;
+        if (!option || typeof option.name !== 'string' || !option.name.trim()) invalidConfig();
+        const key = option.name.trim().toLowerCase();
+        if (optionNames.has(key)) invalidConfig();
+        optionNames.add(key);
         options.push({ name: option.name.trim(), price: optionPrice(option.price), ...(group ? { group } : {}) });
       }
     } else if (group) {

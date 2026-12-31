@@ -105,6 +105,15 @@ test('experimental transitions settle atomically, replay safely, and fail closed
   assert.equal(Number((await db.loyaltyAccount.findUniqueOrThrow({ where: { customerId: conflictingDebit.customer.id } })).totalPoints), 100);
   assert.equal((await db.rewardReservation.findUniqueOrThrow({ where: { orderId: conflictingDebit.order.id } })).state, 'HELD');
 
+  // Deactivation cannot cause a held reward to be silently consumed.
+  const deactivated = await fixture();
+  await db.customer.update({ where: { id: deactivated.customer.id }, data: { isActive: false } });
+  await paid(deactivated.order.id);
+  await assert.rejects(transition(deactivated.order.id, 'CONSUMED'), /Inactive reward owner/);
+  assert.equal((await db.rewardReservation.findUniqueOrThrow({ where: { orderId: deactivated.order.id } })).state, 'HELD');
+  assert.equal(Number((await db.loyaltyAccount.findUniqueOrThrow({ where: { customerId: deactivated.customer.id } })).totalPoints), 100);
+  assert.equal((await db.rewardCode.findUniqueOrThrow({ where: { id: deactivated.code.id } })).status, 'ACTIVE');
+
   const uncertain = await fixture();
   await db.order.update({ where: { id: uncertain.order.id }, data: { status: 'CANCELLED' } });
   await db.paymentAttempt.create({ data: {

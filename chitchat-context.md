@@ -1,5 +1,7 @@
 # PostiKK Aaharr — Shared Agent Context (`chitchat-context.md`)
 
+> 2026-12-31: legacy takeaway flat modifiers supported, mocked browser 6/6; malformed group metadata rejected by server, 42 units and isolated takeaway API pass. Invalid existing menus need review, guest/server validation differs, and pricing race and reward lifecycle remain open; see handoff.
+
 > 2026-12-31: server modifier minimums enforced with isolated takeaway/prepaid endpoint regressions. Dine-in flat legacy choices and POS required-min-zero have mocked browser coverage. Experimental reservation detects prior debit against any wallet, remains unwired. Takeaway flat menus, configuration validation, pricing race and release gates remain open; see handoff.
 
 > 2026-12-31: guest/POS modifier selection UX improved; mocked POS/takeaway regressions pass, but dine-in quick-add and full shift remain unverified. Server rejects malformed modifier JSON and invalid prices; experimental hold release fails closed when payment exists. Server-side minimum, consistent configuration rules, stale pricing and reward lifecycle remain open; see handoff.

@@ -1,5 +1,22 @@
 import { test, expect } from '@playwright/test';
 
+test('takeaway legacy flat options have no fabricated group', async ({ page }) => {
+  await page.route('**/api/v1/restaurants/rest-ui', route => route.fulfill({ json: { success: true, data: { name: 'Test' } } }));
+  await page.route('**/api/v1/menus/rest-ui/menu', route => route.fulfill({ json: { success: true, data: [{
+    id: 'cat', name: 'Meals', items: [{ id: 'flat', name: 'Legacy Meal', price: 100, isVeg: true, isAvailable: true,
+      modifiers: JSON.stringify([{ name: 'Butter', price: 5 }, { name: 'Jam', price: 10 }]) }],
+  }] } }));
+  await page.goto('/takeaway/rest-ui/menu');
+  await page.getByRole('button', { name: 'Customize & Add' }).click();
+  await expect(page.getByText('Additional options')).toBeVisible();
+  await page.getByLabel('Butter').check();
+  await page.getByLabel('Jam').check();
+  await page.getByRole('button', { name: /Add to basket/ }).click();
+  const cart = await page.evaluate(() => JSON.parse(localStorage.getItem('foodmood_cart') || '{}'));
+  expect(cart.state.items[0].selectedModifiers).toEqual([{ name: 'Butter', price: 0 }, { name: 'Jam', price: 0 }]);
+  expect(cart.state.items[0].price).toBe(115);
+});
+
 test('dine-in legacy flat choices are available without a fabricated group', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('foodmood_dinein_session', JSON.stringify({ state: {
     activeSession: { id: 'flat-ui', tableId: 't1', tableNumber: 1, restaurantId: 'rest-ui', restaurantName: 'Test', status: 'ACTIVE' },
@@ -79,10 +96,16 @@ for (const scenario of [
       }] }],
     } }));
     await page.goto('/takeaway/rest-ui/menu');
-    await page.getByRole('button', { name: 'Customize & Add' }).click();
     let warning = '';
-    page.once('dialog', async dialog => { warning = dialog.message(); await dialog.accept(); });
-    await page.getByRole('button', { name: /Add to basket/ }).click();
+    if (scenario.name === 'malformed configuration') {
+      page.once('dialog', async dialog => { warning = dialog.message(); await dialog.accept(); });
+      await page.getByRole('button', { name: 'Customize & Add' }).click();
+      await expect(page.getByRole('button', { name: /Add to basket/ })).toHaveCount(0);
+    } else {
+      await page.getByRole('button', { name: 'Customize & Add' }).click();
+      page.once('dialog', async dialog => { warning = dialog.message(); await dialog.accept(); });
+      await page.getByRole('button', { name: /Add to basket/ }).click();
+    }
     expect(warning).toMatch(scenario.expected);
     await expect(page.getByRole('link', { name: /Review Basket/ })).toHaveCount(0);
   });

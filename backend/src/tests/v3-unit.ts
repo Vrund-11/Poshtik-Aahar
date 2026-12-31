@@ -267,6 +267,20 @@ test('modifier pricing enforces group minimum and preserves legacy flat options'
   assert.equal(resolveServerItemPricing({ price: 100, modifiers: [{ name: 'Flat', price: 3 }] }, []).unitPrice, 100);
 });
 
+test('modifier configuration rejects malformed groups and duplicate names', () => {
+  const group = { name: 'Sauce', options: [{ name: 'Mild', price: 0 }] };
+  for (const modifiers of [
+    [group, { ...group, name: ' sauce ' }],
+    [{ ...group, options: [{ name: 'Mild' }, { name: ' mild ' }] }],
+    [{ ...group, required: 'true' }],
+    [{ ...group, minSelections: -1 }],
+    [{ ...group, maxSelections: 0 }],
+    [{ ...group, minSelections: 2 }],
+    [{ ...group, options: 'invalid' }],
+  ]) assert.throws(() => resolveServerItemPricing({ price: 100, modifiers }, []), /configuration is invalid/);
+  assert.equal(resolveServerItemPricing({ price: 100, modifiers: [{ name: 'Legacy', price: 2 }] }, []).unitPrice, 100);
+});
+
 test('getIstDayRange produces accurate IST-to-UTC 24h day bounds', () => {
   const { startDate, endDate, dateKey } = getIstDayRange('2026-12-09');
   assert.equal(dateKey, '2026-12-09');
