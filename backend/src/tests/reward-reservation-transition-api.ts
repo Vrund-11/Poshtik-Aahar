@@ -134,6 +134,28 @@ test('experimental transitions settle atomically, replay safely, and fail closed
   assert.equal((await db.rewardReservation.findUniqueOrThrow({ where: { orderId: race.order.id } })).state, 'HELD');
   assert.equal(await db.loyaltyTransaction.count({ where: { orderId: race.order.id } }), 0);
 
+  // Consumption obtains the owner lock first; later deactivation preserves its debit.
+  const reverse = await fixture();
+  await paid(reverse.order.id);
+  let consumedLocked!: () => void;
+  let finishConsume!: () => void;
+  const consumedRowLocked = new Promise<void>(resolve => { consumedLocked = resolve; });
+  const releaseConsume = new Promise<void>(resolve => { finishConsume = resolve; });
+  const firstConsume = db.$transaction(async tx => {
+    const result = await transitionOrderRewardReservation(tx, reverse.order.id, 'CONSUMED');
+    consumedLocked();
+    await releaseConsume;
+    return result;
+  });
+  await consumedRowLocked;
+  const laterDeactivate = db.customer.update({ where: { id: reverse.customer.id }, data: { isActive: false } });
+  finishConsume();
+  await firstConsume;
+  await laterDeactivate;
+  assert.equal((await db.customer.findUniqueOrThrow({ where: { id: reverse.customer.id } })).isActive, false);
+  assert.equal((await db.rewardReservation.findUniqueOrThrow({ where: { orderId: reverse.order.id } })).state, 'CONSUMED');
+  assert.equal(await db.loyaltyTransaction.count({ where: { orderId: reverse.order.id, type: 'REDEEMED' } }), 1);
+
   const uncertain = await fixture();
   await db.order.update({ where: { id: uncertain.order.id }, data: { status: 'CANCELLED' } });
   await db.paymentAttempt.create({ data: {

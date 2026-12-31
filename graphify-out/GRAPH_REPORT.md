@@ -1,16 +1,16 @@
 # Graph Report - foodmart  (2026-12-31)
 
 ## Corpus Check
-- 301 files · ~239,267 words
+- 302 files · ~240,052 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 1246 nodes · 2008 edges · 150 communities (119 shown, 31 thin omitted)
+- 1247 nodes · 2008 edges · 151 communities (121 shown, 30 thin omitted)
 - Extraction: 89% EXTRACTED · 11% INFERRED · 0% AMBIGUOUS · INFERRED: 220 edges (avg confidence: 0.8)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `49b7ddc6`
+- Built from commit: `18e21473`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -75,13 +75,12 @@
 - [[_COMMUNITY_Community 57|Community 57]]
 - [[_COMMUNITY_Community 58|Community 58]]
 - [[_COMMUNITY_Community 59|Community 59]]
-- [[_COMMUNITY_Community 60|Community 60]]
+- [[_COMMUNITY_Community 62|Community 62]]
 - [[_COMMUNITY_Community 63|Community 63]]
 - [[_COMMUNITY_Community 64|Community 64]]
 - [[_COMMUNITY_Community 65|Community 65]]
 - [[_COMMUNITY_Community 66|Community 66]]
-- [[_COMMUNITY_Community 67|Community 67]]
-- [[_COMMUNITY_Community 70|Community 70]]
+- [[_COMMUNITY_Community 68|Community 68]]
 - [[_COMMUNITY_Community 74|Community 74]]
 - [[_COMMUNITY_Community 75|Community 75]]
 
@@ -109,7 +108,7 @@
 - `generateRestaurantExportWorkbook()` --calls--> `Number()`  [INFERRED]
   backend/src/modules/owner/export.service.ts → apps/web/app/(pos)/owner/billing/page.tsx
 
-## Communities (150 total, 31 thin omitted)
+## Communities (151 total, 30 thin omitted)
 
 ### Community 0 - "Community 0"
 Cohesion: 0.05
@@ -173,7 +172,7 @@ Nodes (7): createRedisClient(), InMemoryTTLStore, isRedisReady(), startInventory
 
 ### Community 17 - "Community 17"
 Cohesion: 0.13
-Nodes (4): signAccessToken(), main(), fixture(), stub()
+Nodes (5): signAccessToken(), main(), fixture(), fixture(), stub()
 
 ### Community 18 - "Community 18"
 Cohesion: 0.24
@@ -208,12 +207,12 @@ Cohesion: 0.24
 Nodes (7): getOnboardingReadinessSingleQuery(), readinessFromFacts(), getOnboardingReadiness(), getOnboardingReadinessLegacy(), run(), check(), buildSetupChecks()
 
 ### Community 26 - "Community 26"
-Cohesion: 0.24
-Nodes (3): fetchStaff(), handleAddStaff(), handleToggleStaffActive()
-
-### Community 27 - "Community 27"
 Cohesion: 0.33
 Nodes (6): fetchBranches(), fetchReservations(), getDaysArray(), getStatusBadgeClass(), handleAddReservation(), handleUpdateStatus()
+
+### Community 27 - "Community 27"
+Cohesion: 0.24
+Nodes (3): fetchStaff(), handleAddStaff(), handleToggleStaffActive()
 
 ### Community 28 - "Community 28"
 Cohesion: 0.24
@@ -266,17 +265,17 @@ Nodes (3): handleDecrement(), handleIncrement(), handleSave()
 ## Knowledge Gaps
 - **3 isolated node(s):** `ProvisioningConflict`, `Input`, `Check`
   These have ≤1 connection - possible missing edges or undocumented components.
-- **31 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **30 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Number()` connect `Community 0` to `Community 1`, `Community 2`, `Community 3`, `Community 5`, `Community 6`, `Community 7`, `Community 8`, `Community 9`, `Community 11`, `Community 13`, `Community 15`, `Community 16`, `Community 18`, `Community 22`, `Community 24`, `Community 30`, `Community 39`, `Community 41`, `Community 42`, `Community 44`, `Community 70`?**
-  _High betweenness centrality (0.413) - this node is a cross-community bridge._
+- **Why does `Number()` connect `Community 0` to `Community 1`, `Community 2`, `Community 3`, `Community 5`, `Community 6`, `Community 7`, `Community 8`, `Community 9`, `Community 11`, `Community 13`, `Community 15`, `Community 16`, `Community 18`, `Community 22`, `Community 24`, `Community 30`, `Community 39`, `Community 41`, `Community 42`, `Community 44`, `Community 68`?**
+  _High betweenness centrality (0.407) - this node is a cross-community bridge._
 - **Why does `useAuth()` connect `Community 15` to `Community 1`, `Community 34`, `Community 2`, `Community 4`, `Community 6`, `Community 8`, `Community 10`, `Community 12`, `Community 13`, `Community 44`, `Community 18`, `Community 22`, `Community 23`, `Community 26`, `Community 27`, `Community 28`?**
-  _High betweenness centrality (0.174) - this node is a cross-community bridge._
+  _High betweenness centrality (0.184) - this node is a cross-community bridge._
 - **Why does `Button()` connect `Community 13` to `Community 34`, `Community 4`, `Community 38`, `Community 6`, `Community 9`, `Community 10`, `Community 43`, `Community 15`, `Community 18`, `Community 19`, `Community 53`, `Community 22`, `Community 23`, `Community 26`, `Community 27`?**
-  _High betweenness centrality (0.103) - this node is a cross-community bridge._
+  _High betweenness centrality (0.110) - this node is a cross-community bridge._
 - **Are the 56 inferred relationships involving `Number()` (e.g. with `SetupRestaurant()` and `PublicBillPage()`) actually correct?**
   _`Number()` has 56 INFERRED edges - model-reasoned connections that need verification._
 - **Are the 6 inferred relationships involving `signAccessToken()` (e.g. with `fixture()` and `fixture()`) actually correct?**

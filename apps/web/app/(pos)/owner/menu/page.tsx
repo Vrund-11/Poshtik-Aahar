@@ -41,6 +41,7 @@ export default function MenuManagementPage() {
   const [editDietary, setEditDietary] = useState<'VEG' | 'NON_VEG' | 'EGG'>('VEG');
   const [editImageUrl, setEditImageUrl] = useState('');
   const [saving, setSaving] = useState(false);
+  const [editError, setEditError] = useState('');
   const [importOpen, setImportOpen] = useState(false);
   const uploadRef = useRef<HTMLInputElement>(null);
 
@@ -102,6 +103,7 @@ export default function MenuManagementPage() {
 
   const openEditDrawer = (item: MenuItem) => {
     setEditingItem(item);
+    setEditError('');
     setEditName(item.name);
     setEditDesc(item.description || '');
     setEditPrice(String(item.price));
@@ -111,20 +113,26 @@ export default function MenuManagementPage() {
 
   const handleSaveItem = async () => {
     if (!editingItem) return;
+    const price = Number(editPrice);
+    if (!editName.trim() || !editPrice.trim() || !Number.isFinite(price) || price < 0) {
+      setEditError('Enter a dish name and a valid non-negative price.'); return;
+    }
+    setEditError('');
     setSaving(true);
     try {
-      await api.patch(`/owner/menus/items/${editingItem.id}`, {
+      const response: any = await api.patch(`/owner/menus/items/${editingItem.id}`, {
         name: editName.trim(),
         description: editDesc.trim(),
-        price: Number(editPrice) || Number(editingItem.price),
+        price,
         dietaryType: editDietary,
         isVeg: editDietary === 'VEG',
         ...(editImageUrl.trim() ? { imageUrl: editImageUrl.trim() } : {}),
       });
+      if (!response?.success) throw new Error(response?.message || 'Could not save this dish.');
       setEditingItem(null);
       await loadMenu();
     } catch (e) {
-      console.error('Failed to update menu item:', e);
+      setEditError(e instanceof Error ? e.message : 'Could not save this dish. Please try again.');
     } finally {
       setSaving(false);
     }
@@ -320,6 +328,7 @@ export default function MenuManagementPage() {
                   <span className="material-symbols-outlined text-[18px]">close</span>
                 </button>
               </div>
+              {editError && <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-700">{editError}</p>}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="font-semibold text-[#5B4B41] block mb-1">Dish Name</label>

@@ -6,6 +6,32 @@ test.beforeEach(async ({ page }) => {
       body: JSON.stringify({ success: false, data: null }) }));
 });
 
+test('owner dish editor validates price and preserves failed edits', async ({ page }) => {
+  await page.route('**/api/v1/auth/staff/me', route => route.fulfill({ json: { success: true, data: {
+    id: 'owner-ux', name: 'Owner', role: 'OWNER', restaurantId: 'restaurant-ux', setupCompleted: true,
+  } } }));
+  await page.route('**/api/v1/owner/menus/categories', route => route.fulfill({ json: { success: true, data: [{
+    id: 'cat', name: 'Meals', isActive: true, items: [{ id: 'item', name: 'Dish', price: 100, isAvailable: true }],
+  }] } }));
+  let payload: any;
+  await page.route('**/api/v1/owner/menus/items/item', async route => {
+    payload = route.request().postDataJSON();
+    await route.fulfill({ status: 409, json: { success: false, message: 'Dish could not be saved' } });
+  });
+  await page.goto('/owner/menu');
+  await page.getByRole('button', { name: 'Edit' }).click();
+  const price = page.locator('input[type=number]');
+  await price.fill('-1');
+  await page.getByRole('button', { name: 'Save Dish' }).click();
+  await expect(page.locator('p[role=alert]')).toContainText('valid non-negative price');
+  expect(payload).toBeUndefined();
+  await price.fill('0');
+  await page.getByRole('button', { name: 'Save Dish' }).click();
+  await expect(page.locator('p[role=alert]')).toContainText('Dish could not be saved');
+  expect(payload.price).toBe(0);
+  await expect(page.getByRole('button', { name: 'Save Dish' })).toBeVisible();
+});
+
 test('owner service switch reports failed save and reloads the server state', async ({ page }) => {
   await page.route('**/api/v1/auth/staff/me', route => route.fulfill({ json: { success: true, data: {
     id: 'owner-ux', name: 'Owner', email: 'owner@example.test', role: 'OWNER',
