@@ -9,14 +9,25 @@ export function resolveServerItemPricing(
   dbItem: { price: any; modifiers?: any },
   rawSelected: any
 ): { unitPrice: number; normalizedModifiers: ValidatedModifier[] } {
-  const basePrice = Number(dbItem.price || 0);
+  const basePrice = Number(dbItem.price);
+  if (!Number.isFinite(basePrice) || basePrice < 0) throw new Error('Menu item price is invalid. Ask the restaurant to update its menu.');
+  const optionPrice = (value: unknown) => {
+    const price = Number(value ?? 0);
+    if (!Number.isFinite(price) || price < 0) throw new Error('Modifier price is invalid. Ask the restaurant to update its menu.');
+    return price;
+  };
   let groups: any[] = [];
   if (Array.isArray(dbItem.modifiers)) groups = dbItem.modifiers;
   else if (typeof dbItem.modifiers === 'string' && dbItem.modifiers.trim()) {
     try {
       const parsed = JSON.parse(dbItem.modifiers);
-      if (Array.isArray(parsed)) groups = parsed;
-    } catch { /* Invalid configuration cannot validate a selection. */ }
+      if (!Array.isArray(parsed)) throw new Error('Invalid modifier configuration');
+      groups = parsed;
+    } catch {
+      throw new Error('Modifier configuration is invalid. Ask the restaurant to update its menu.');
+    }
+  } else if (dbItem.modifiers != null && dbItem.modifiers !== '') {
+    throw new Error('Modifier configuration is invalid. Ask the restaurant to update its menu.');
   }
 
   const options: ValidatedModifier[] = [];
@@ -26,10 +37,10 @@ export function resolveServerItemPricing(
     if (Array.isArray(entry.options)) {
       for (const option of entry.options) {
         if (typeof option?.name !== 'string' || !option.name.trim()) continue;
-        options.push({ name: option.name.trim(), price: Math.max(0, Number(option.price || 0)), ...(group ? { group } : {}) });
+        options.push({ name: option.name.trim(), price: optionPrice(option.price), ...(group ? { group } : {}) });
       }
     } else if (group) {
-      options.push({ name: group, price: Math.max(0, Number(entry.price || 0)) });
+      options.push({ name: group, price: optionPrice(entry.price) });
     }
   }
 

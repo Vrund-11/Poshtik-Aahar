@@ -1,5 +1,7 @@
 # PostiKK Aaharr — Shared Agent Context (`chitchat-context.md`)
 
+> 2026-12-31: guest/POS modifier selection UX improved; mocked POS/takeaway regressions pass, but dine-in quick-add and full shift remain unverified. Server rejects malformed modifier JSON and invalid prices; experimental hold release fails closed when payment exists. Server-side minimum, consistent configuration rules, stale pricing and reward lifecycle remain open; see handoff.
+
 > 2026-12-31: explicit positive modifier maximums enforced with takeaway regression; prepaid controller old-cart and invalid-group regression passes. Experimental reservation replay flags new gateway evidence; still unwired. Required/min modifier UX, stale pricing, gateway reconciliation and release gates remain open. Prior f5e07b4 CI passed; see handoff.
 
 > 2026-12-30: modifier group pricing and unambiguous old cart compatibility implemented; focused takeaway API, 38 units and backend/web builds pass. Synthetic payment review reference warning and mocked browser tests pass. Experimental reservation edge cases tested but remain unwired. Pricing race, group constraints, further API/browser coverage and release gates remain open; see active handoff.

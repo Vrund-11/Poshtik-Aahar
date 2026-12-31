@@ -69,6 +69,14 @@ test('experimental transitions settle atomically, replay safely, and fail closed
   await assert.rejects(transition(first.order.id, 'CONSUMED'), /reconciliation/);
   assert.equal(await db.loyaltyTransaction.count({ where: { orderId: first.order.id, type: 'REDEEMED' } }), 1);
 
+  // An extant pending payment is unresolved evidence, even without a gateway ID.
+  const pendingPayment = await fixture();
+  await db.order.update({ where: { id: pendingPayment.order.id }, data: {
+    status: 'CANCELLED', payment: { create: { amount: 410, method: 'UPI', status: 'PENDING' } },
+  } });
+  await assert.rejects(transition(pendingPayment.order.id, 'RELEASED'), /unpaid cancelled/);
+  assert.equal((await db.rewardReservation.findUniqueOrThrow({ where: { orderId: pendingPayment.order.id } })).state, 'HELD');
+
   const badAmount = await fixture();
   await paid(badAmount.order.id, 409);
   await assert.rejects(transition(badAmount.order.id, 'CONSUMED'), /confirmed full/);

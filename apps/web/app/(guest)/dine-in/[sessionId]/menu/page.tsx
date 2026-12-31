@@ -173,6 +173,28 @@ export default function DineInMenuPage() {
     }
   };
 
+  const quickAddKnownItems = (ids: string[]) => {
+    if (!activeSession || !ids.length) return;
+    const items = ids.map((id) => categories.flatMap((category) => category.items).find((item) => item.id === id));
+    const canAdd = items.every((item) => {
+      if (!item || !item.isAvailable || item.modifiers == null) return false;
+      try {
+        const modifiers = typeof item.modifiers === 'string' ? JSON.parse(item.modifiers) : item.modifiers;
+        return Array.isArray(modifiers) && modifiers.length === 0;
+      } catch { return false; }
+    });
+    if (!canAdd) {
+      setServiceToast('Choose these items from the menu to select their options.');
+      setTimeout(() => setServiceToast(''), 4000);
+      return;
+    }
+    for (const item of items) {
+      if (item) addItem({ menuItemId: item.id, name: item.name, price: Number(item.price), quantity: 1, selectedModifiers: [] }, activeSession.restaurantId);
+    }
+    setServiceToast('Added to cart.');
+    setTimeout(() => setServiceToast(''), 2000);
+  };
+
   const handleOpenItem = (item: MenuItem) => {
     setSelectedItem(item);
     setItemQuantity(1);
@@ -237,6 +259,20 @@ export default function DineInMenuPage() {
 
   const handleAddToCartClick = () => {
     if (!selectedItem || !activeSession) return;
+    try {
+      const raw = selectedItem.modifiers;
+      if (raw != null && raw !== '' && !Array.isArray(typeof raw === 'string' ? JSON.parse(raw) : raw)) throw new Error();
+    } catch {
+      alert('Modifier configuration is invalid. Please ask the restaurant to update its menu.');
+      return;
+    }
+    for (const group of parseModifierGroups(selectedItem.modifiers)) {
+      const minimum = Math.max(group.required ? 1 : 0, Number.isInteger(group.minSelections) ? group.minSelections : 0);
+      if ((selectedModifiers[group.name] || []).length < minimum) {
+        alert(`Please select at least ${minimum} option(s) for ${group.name}`);
+        return;
+      }
+    }
     const finalPrice = Number(selectedItem.price) + computeModifiersTotal();
     addItem(
       {
@@ -399,19 +435,11 @@ export default function DineInMenuPage() {
                 {guestProfile.usualItems?.length > 0 && (
                   <button
                     onClick={() => {
-                      if (!activeSession) return;
-                      for (const u of guestProfile.usualItems) {
-                        addItem(
-                          { menuItemId: u.menuItemId, name: u.name, price: Number(u.price), quantity: 1, selectedModifiers: [] },
-                          activeSession.restaurantId
-                        );
-                      }
-                      setServiceToast('Added your usual favorites!');
-                      setTimeout(() => setServiceToast(''), 2000);
+                      quickAddKnownItems(guestProfile.usualItems.map((item: any) => item.menuItemId));
                     }}
                     className="px-3 py-1 rounded-md bg-[#B02F00] text-white font-semibold"
                   >
-                    Order Again
+                    Choose from menu
                   </button>
                 )}
               </div>
@@ -429,15 +457,7 @@ export default function DineInMenuPage() {
                   <button
                     key={cb.id}
                     onClick={() => {
-                      if (!activeSession || !cb.items?.length) return;
-                      cb.items.forEach((it: any) => {
-                        addItem(
-                          { menuItemId: it.id, name: it.name, price: Number(it.price), quantity: 1, selectedModifiers: [] },
-                          activeSession.restaurantId
-                        );
-                      });
-                      setServiceToast(`Added combo: ${cb.name}`);
-                      setTimeout(() => setServiceToast(''), 2000);
+                      quickAddKnownItems((cb.items || []).map((item: any) => item.id));
                     }}
                     className="px-3 py-2 rounded-lg bg-white border border-[#E7DDD0] hover:border-[#B02F00] text-left text-xs whitespace-nowrap"
                   >

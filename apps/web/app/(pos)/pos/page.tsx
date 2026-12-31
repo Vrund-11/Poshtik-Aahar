@@ -67,7 +67,7 @@ function CounterPosContent() {
   const [statusMsg, setStatusMsg] = useState('');
   const [offlineQueued, setOfflineQueued] = useState(0);
   const [modifierTarget, setModifierTarget] = useState<MenuItem | null>(null);
-  const [pickedModifiers, setPickedModifiers] = useState<Record<string, { group: string; name: string; price: number }>>({});
+  const [pickedModifiers, setPickedModifiers] = useState<Record<string, Array<{ group?: string; name: string; price: number }>>>({});
   const [prepaidLinkOpen, setPrepaidLinkOpen] = useState(false);
   const [linkName, setLinkName] = useState('');
   const [linkPhone, setLinkPhone] = useState('');
@@ -139,28 +139,39 @@ function CounterPosContent() {
     return cat ? cat.items : [];
   }, [categories, activeCategory, search]);
 
-  const parseModifierGroups = (raw: any): Array<{ name: string; options: Array<{ name: string; price: number }> }> => {
-    try {
-      const arr = typeof raw === 'string' ? JSON.parse(raw) : Array.isArray(raw) ? raw : [];
-      return arr
-        .filter((g: any) => g && Array.isArray(g.options) && g.options.length > 0)
-        .map((g: any) => ({ name: g.name || 'Options', options: g.options }));
-    } catch {
-      return [];
-    }
+  const parseModifierGroups = (raw: any): Array<{ name: string; legacy?: boolean; required: boolean; minSelections: number; maxSelections: number; options: Array<{ name: string; price: number }> }> => {
+    if (raw == null || raw === '') return [];
+    const arr = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!Array.isArray(arr)) throw new Error('Invalid modifier configuration');
+    const names = new Set<string>();
+    const flat = arr.filter((g: any) => g && !('options' in g));
+    const grouped = arr.filter((g: any) => !g || 'options' in g).map((g: any) => g ? { ...g, legacy: false } : g);
+    const normalized = flat.length ? [...grouped, { name: '__legacy_options__', legacy: true, required: false, minSelections: 0, maxSelections: flat.length, options: flat }] : grouped;
+    return normalized.map((g: any) => {
+      const min = g?.minSelections ?? (g?.required ? 1 : 0);
+      const max = g?.maxSelections ?? 1;
+      if (!g || typeof g.name !== 'string' || !g.name.trim() || names.has(g.name.trim().toLowerCase()) ||
+          (g.required !== undefined && typeof g.required !== 'boolean') ||
+          !Array.isArray(g.options) || !g.options.length ||
+          !Number.isInteger(min) || !Number.isInteger(max) || min < 0 || max < 1 ||
+          min > max || max > g.options.length || (g.required && max < 1) ||
+          g.options.some((o: any) => !o || typeof o.name !== 'string' || !o.name.trim() ||
+            !Number.isFinite(Number(o.price)) || Number(o.price) < 0) ||
+          new Set(g.options.map((o: any) => o.name.trim().toLowerCase())).size !== g.options.length) {
+        throw new Error('Invalid modifier configuration');
+      }
+      names.add(g.name.trim().toLowerCase());
+      return { name: g.name, legacy: Boolean(g.legacy), required: Boolean(g.required), minSelections: min, maxSelections: max, options: g.options };
+    });
   };
 
   const handleDishTap = (item: MenuItem) => {
     if (!item.isAvailable) return;
-    const groups = parseModifierGroups(item.modifiers);
+    let groups: ReturnType<typeof parseModifierGroups>;
+    try { groups = parseModifierGroups(item.modifiers); }
+    catch { window.alert('This item has invalid options. Ask the owner to update the menu before ordering.'); return; }
     if (groups.length > 0) {
-      const defaults: Record<string, { group: string; name: string; price: number }> = {};
-      groups.forEach((g) => {
-        if (g.options[0]) {
-          defaults[g.name] = { group: g.name, name: g.options[0].name, price: Number(g.options[0].price || 0) };
-        }
-      });
-      setPickedModifiers(defaults);
+      setPickedModifiers({});
       setModifierTarget(item);
       return;
     }
@@ -170,13 +181,14 @@ function CounterPosContent() {
   const addToCart = (item: MenuItem, mods: Array<{ group?: string; name: string; price: number }> = []) => {
     if (!item.isAvailable) return;
     const modDelta = mods.reduce((s, m) => s + Number(m.price || 0), 0);
-    const modKey = mods.map((m) => m.name).sort().join('|');
+    const modifierKey = (entries: typeof mods) => JSON.stringify(entries.map((m) => [m.group || '', m.name]).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))));
+    const modKey = modifierKey(mods);
     setCart((prev) => {
       const idx = prev.findIndex(
         (c) =>
           c.menuItemId === item.id &&
           !c.notes &&
-          (c.selectedModifiers || []).map((m) => m.name).sort().join('|') === modKey
+          modifierKey(c.selectedModifiers || []) === modKey
       );
       if (idx >= 0) {
         const next = [...prev];
@@ -188,7 +200,7 @@ function CounterPosContent() {
         {
           key: `${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           menuItemId: item.id,
-          name: modKey ? `${item.name} (${mods.map((m) => m.name).join(', ')})` : item.name,
+          name: mods.length ? `${item.name} (${mods.map((m) => m.name).join(', ')})` : item.name,
           unitPrice: Number(item.price) + modDelta,
           quantity: 1,
           notes: '',
@@ -642,19 +654,23 @@ function CounterPosContent() {
             <div className="space-y-3">
               {parseModifierGroups(modifierTarget.modifiers).map((group) => (
                 <div key={group.name} className="space-y-1.5">
-                  <p className="font-semibold text-[#5B4B41]">{group.name}</p>
+                  <p className="font-semibold text-[#5B4B41]">{group.legacy ? 'Additional options' : group.name}</p>
                   <div className="flex flex-wrap gap-1.5">
                     {group.options.map((opt) => {
-                      const active = pickedModifiers[group.name]?.name === opt.name;
+                      const active = (pickedModifiers[group.name] || []).some((choice) => choice.name === opt.name);
                       return (
                         <button
                           key={opt.name}
                           type="button"
                           onClick={() =>
-                            setPickedModifiers((prev) => ({
-                              ...prev,
-                              [group.name]: { group: group.name, name: opt.name, price: Number(opt.price || 0) },
-                            }))
+                            setPickedModifiers((prev) => {
+                              const current = prev[group.name] || [];
+                              const existing = current.some((choice) => choice.name === opt.name);
+                              const choice = { ...(group.legacy ? {} : { group: group.name }), name: opt.name, price: Number(opt.price || 0) };
+                              const next = existing ? current.filter((entry) => entry.name !== opt.name) :
+                                group.maxSelections === 1 ? [choice] : current.length < group.maxSelections ? [...current, choice] : current;
+                              return { ...prev, [group.name]: next };
+                            })
                           }
                           className={`px-3 py-1.5 rounded-lg border font-semibold ${
                             active ? 'bg-[#B02F00] text-white border-[#B02F00]' : 'bg-[#FCF9F3] border-[#DDD2C3]'
@@ -671,7 +687,10 @@ function CounterPosContent() {
             <button
               type="button"
               onClick={() => {
-                addToCart(modifierTarget, Object.values(pickedModifiers));
+                const groups = parseModifierGroups(modifierTarget.modifiers);
+                const invalid = groups.find((group) => (pickedModifiers[group.name] || []).length < (group.required ? Math.max(1, group.minSelections) : group.minSelections));
+                if (invalid) { window.alert(`Please select at least ${invalid.required ? Math.max(1, invalid.minSelections) : invalid.minSelections} option(s) for ${invalid.name}`); return; }
+                addToCart(modifierTarget, Object.values(pickedModifiers).flat());
                 setModifierTarget(null);
               }}
               className="w-full py-2.5 rounded-lg bg-[#B02F00] text-white font-bold"

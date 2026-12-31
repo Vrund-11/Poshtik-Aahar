@@ -242,6 +242,19 @@ test('modifier pricing enforces explicitly configured positive maximums', () => 
   assert.throws(() => resolveServerItemPricing(item, [{ groupName: 'Sauce', name: 'Mild, Hot' }]), /no more than 1/);
 });
 
+test('modifier pricing rejects invalid menu prices rather than returning an invalid total', () => {
+  assert.throws(() => resolveServerItemPricing({ price: -1 }, []), /price is invalid/);
+  assert.throws(() => resolveServerItemPricing({ price: 100, modifiers: '{broken' }, []), /configuration is invalid/);
+  assert.throws(() => resolveServerItemPricing({ price: 100, modifiers: '{}' }, []), /configuration is invalid/);
+  assert.throws(() => resolveServerItemPricing({ price: 100, modifiers: [
+    { name: 'Sauce', options: [{ name: 'Hot', price: 'invalid' }] },
+  ] }, [{ group: 'Sauce', name: 'Hot' }]), /Modifier price is invalid/);
+  assert.throws(() => resolveServerItemPricing({ price: 100, modifiers: [
+    { name: 'Extra', price: -3 },
+  ] }, [{ name: 'Extra' }]), /Modifier price is invalid/);
+  assert.equal(resolveServerItemPricing({ price: 100, modifiers: [{ name: 'Free', price: 0 }] }, [{ name: 'Free' }]).unitPrice, 100);
+});
+
 test('getIstDayRange produces accurate IST-to-UTC 24h day bounds', () => {
   const { startDate, endDate, dateKey } = getIstDayRange('2026-12-09');
   assert.equal(dateKey, '2026-12-09');

@@ -126,14 +126,21 @@ export default function TakeawayMenuPage() {
 
   const handleAddToCartClick = () => {
     if (!selectedItem || !restaurantId) return;
+    try {
+      if (selectedItem.modifiers && !Array.isArray(JSON.parse(selectedItem.modifiers))) throw new Error();
+    } catch {
+      alert('Modifier configuration is invalid. Please ask the restaurant to update its menu.');
+      return;
+    }
     let extraCost = 0;
     if (selectedItem.modifiers) {
       try {
         const groups: ModifierGroup[] = JSON.parse(selectedItem.modifiers);
         for (const g of groups) {
           const selected = selectedModifiers[g.name] || [];
-          if (g.required && selected.length < g.minSelections) {
-            alert(`Please select at least ${g.minSelections} option(s) for ${g.name}`);
+          const minimum = Math.max(g.required ? 1 : 0, Number.isInteger(g.minSelections) ? g.minSelections : 0);
+          if (selected.length < minimum) {
+            alert(`Please select at least ${minimum} option(s) for ${g.name}`);
             return;
           }
           selected.forEach((optName) => {

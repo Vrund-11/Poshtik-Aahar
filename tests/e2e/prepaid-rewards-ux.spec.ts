@@ -43,6 +43,29 @@ test('takeaway modifier choice survives menu to counter checkout', async ({ page
   await expect(page.getByText('Test order rejected')).toBeVisible();
 });
 
+
+for (const scenario of [
+  { name: 'required option', modifiers: JSON.stringify([{ name: 'Extras', required: true, maxSelections: 2, options: [{ name: 'Cheese', price: 10 }] }]), expected: /select at least 1/i },
+  { name: 'malformed configuration', modifiers: '{invalid', expected: /configuration is invalid/i },
+]) {
+  test(`takeaway rejects ${scenario.name} before adding to basket`, async ({ page }) => {
+    await page.route('**/api/v1/restaurants/rest-ui', route =>
+      route.fulfill({ json: { success: true, data: { name: 'Test Restaurant' } } }));
+    await page.route('**/api/v1/menus/rest-ui/menu', route => route.fulfill({ json: {
+      success: true, data: [{ id: 'cat-1', name: 'Meals', items: [{
+        id: 'meal-1', name: 'Meal', price: 100, isVeg: true, isAvailable: true, description: '', modifiers: scenario.modifiers,
+      }] }],
+    } }));
+    await page.goto('/takeaway/rest-ui/menu');
+    await page.getByRole('button', { name: 'Customize & Add' }).click();
+    let warning = '';
+    page.once('dialog', async dialog => { warning = dialog.message(); await dialog.accept(); });
+    await page.getByRole('button', { name: /Add to basket/ }).click();
+    expect(warning).toMatch(scenario.expected);
+    await expect(page.getByRole('link', { name: /Review Basket/ })).toHaveCount(0);
+  });
+}
+
 test('prepaid dine-in explains and skips unavailable automatic rewards', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('foodmood_dinein_session', JSON.stringify({ state: {

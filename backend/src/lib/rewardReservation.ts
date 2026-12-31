@@ -59,7 +59,7 @@ export async function transitionOrderRewardReservation(
   }
   if (target === 'RELEASED') {
     if (order.status !== 'CANCELLED' || order.paymentStatus === 'CONFIRMED' ||
-        order.payment?.status === 'CONFIRMED') {
+        order.payment) {
       throw new Error('Release requires an unpaid cancelled order');
     }
     return tx.rewardReservation.update({ where: { id: hold.id }, data: { state: target } });
