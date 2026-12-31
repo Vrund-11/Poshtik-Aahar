@@ -1,5 +1,7 @@
 # PostiKK Aaharr — Shared Agent Context (`chitchat-context.md`)
 
+> 2026-12-31: QR item snapshot now revalidated under NOWAIT row locks; isolated stale-price/retry/contention regression passes and is in CI. Parent configuration, tax/offers, other order paths and load remain open. Experimental reward codes with prior redemption evidence are rejected; helper remains unwired. See handoff.
+
 > 2026-12-31: imports preserve omitted modifiers, accept explicit clears and validate supplied options; isolated test passes. Omitted max choices aligned across guest/POS; 22/22 mocked UX tests pass locally after fixing ambiguous CI alert locator. Experimental real deactivation route tested sequentially. Concurrent imports, pricing race and release gates remain open; see handoff.
 
 > 2026-12-31: owner modifier API validates and supports CAS, partial PATCH preserves omitted fields; isolated owner test covers null/conflict/tenant. Guided owner editor has mocked success/conflict/null tests. Legacy clients/import/sync remain unguarded; pricing race and reward reconciliation remain open. See handoff.

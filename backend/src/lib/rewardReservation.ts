@@ -80,12 +80,13 @@ export async function transitionOrderRewardReservation(
   if (!ownersActive) throw new Error('Inactive reward owner requires review');
   if (hold.rewardCodeId) {
     const codes = await tx.$queryRaw<Array<{
-      customerId: string; restaurantId: string; status: string; expiresAt: Date | null;
-    }>>`SELECT "customerId", "restaurantId", status, "expiresAt"
+      customerId: string; restaurantId: string; status: string; expiresAt: Date | null; redeemedOrderId: string | null; redeemedAt: Date | null;
+    }>>`SELECT "customerId", "restaurantId", status, "expiresAt", "redeemedOrderId", "redeemedAt"
        FROM "reward_codes" WHERE id = ${hold.rewardCodeId} FOR UPDATE`;
     const code = codes[0];
     if (!code || code.customerId !== initialCode?.customerId || code.restaurantId !== hold.restaurantId ||
-        code.status !== 'ACTIVE' || (code.expiresAt && code.expiresAt.getTime() <= Date.now())) {
+        code.status !== 'ACTIVE' || code.redeemedOrderId || code.redeemedAt ||
+        (code.expiresAt && code.expiresAt.getTime() <= Date.now())) {
       throw new Error('Reward code requires review');
     }
     await tx.rewardCode.update({ where: { id: hold.rewardCodeId }, data: {
@@ -206,12 +207,12 @@ export async function reserveOrderRewards(tx: Prisma.TransactionClient, orderId:
 
   if (order.appliedRewardCodeId) {
     const codes = await tx.$queryRaw<Array<{
-      customerId: string; restaurantId: string; status: string; expiresAt: Date | null;
-    }>>`SELECT "customerId", "restaurantId", status, "expiresAt"
+      customerId: string; restaurantId: string; status: string; expiresAt: Date | null; redeemedOrderId: string | null; redeemedAt: Date | null;
+    }>>`SELECT "customerId", "restaurantId", status, "expiresAt", "redeemedOrderId", "redeemedAt"
        FROM "reward_codes" WHERE id = ${order.appliedRewardCodeId} FOR UPDATE`;
     const code = codes[0];
     if (!code || code.customerId !== initialCode?.customerId ||
-        code.restaurantId !== order.restaurantId || code.status !== 'ACTIVE' ||
+        code.restaurantId !== order.restaurantId || code.status !== 'ACTIVE' || code.redeemedOrderId || code.redeemedAt ||
         (code.expiresAt && code.expiresAt.getTime() <= Date.now())) {
       throw new Error('Reward code changed. Refresh the order.');
     }

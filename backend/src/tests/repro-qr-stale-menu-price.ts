@@ -1,5 +1,4 @@
-// Known-bug characterization, deliberately excluded from CI. When the race is
-// fixed, this test must be replaced with an assertion that stale pricing rejects.
+// Isolated regression for QR menu snapshot changes and locked writer contention.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -7,7 +6,7 @@ import { db } from '@foodmart/database';
 import { OrderRepository } from '../modules/order/order.repository';
 import { OrderService } from '../modules/order/order.service';
 
-test('REPRO: QR order commits an old price after the menu changes', async t => {
+test('QR order rejects stale menu prices and returns a retryable error on writer contention', async t => {
   const url = new URL(process.env.DATABASE_URL || '');
   assert.equal(url.hostname, '127.0.0.1');
   assert.equal(url.pathname, '/foodmart_repro_stale_price');
@@ -37,10 +36,28 @@ test('REPRO: QR order commits an old price after the menu changes', async t => {
     return original.call(OrderRepository, restaurantId);
   };
   t.after(() => { OrderRepository.findTaxConfig = original; });
-  const order = await OrderService.placeOrder({ guestToken: session.guestToken }, {
+  const request = () => OrderService.placeOrder({ guestToken: session.guestToken }, {
     sessionId: session.id, items: [{ menuItemId: item.id, quantity: 1 }], clientIdempotencyKey: randomUUID(),
   });
-  assert.equal(Number((await db.menuItem.findUniqueOrThrow({ where: { id: item.id } })).price), 100);
-  assert.equal(Number(order.items[0].unitPrice), 50);
-  assert.equal(Number(order.subtotal), 50);
+  await assert.rejects(request(), /Menu changed/);
+  assert.equal(await db.order.count({ where: { sessionId: session.id } }), 0);
+  OrderRepository.findTaxConfig = original;
+  const order = await request();
+  assert.equal(Number(order.items[0].unitPrice), 100);
+  assert.equal(Number(order.subtotal), 100);
+
+  let release!: () => void;
+  let acquired!: () => void;
+  const locked = new Promise<void>(resolve => { acquired = resolve; });
+  const proceed = new Promise<void>(resolve => { release = resolve; });
+  const writer = db.$transaction(async tx => {
+    await tx.menuItem.update({ where: { id: item.id }, data: { price: 150 } });
+    acquired();
+    await proceed;
+  }, { timeout: 15000 });
+  await locked;
+  try {
+    await assert.rejects(request(), /Menu is being updated/);
+    assert.equal(await db.order.count({ where: { sessionId: session.id } }), 1);
+  } finally { release(); await writer; }
 });

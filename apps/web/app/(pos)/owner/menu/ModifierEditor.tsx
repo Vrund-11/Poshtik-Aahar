@@ -52,11 +52,11 @@ export function ModifierEditor({ itemId, raw, onSaved }: { itemId: string; raw: 
         <label className="block">Maximum (leave blank for no limit) <input aria-label={`Maximum ${i + 1}`} type="number" min="1" value={entry.maxSelections ?? ''} onChange={e => update(i, { maxSelections: e.target.value === '' ? undefined : Number(e.target.value) })} className="border p-1" /></label>
         {entry.options.map((option, j) => <div key={j} className="flex gap-2">
           <input aria-label={`Option name ${i + 1} ${j + 1}`} value={option.name} onChange={e => update(i, { options: entry.options!.map((o, n) => n === j ? { ...o, name: e.target.value } : o) })} className="border p-1" />
-          <input aria-label={`Option price ${i + 1} ${j + 1}`} type="number" min="0" value={option.price} onChange={e => update(i, { options: entry.options!.map((o, n) => n === j ? { ...o, price: Number(e.target.value) } : o) })} className="border p-1" />
+          <input aria-label={`Option price ${i + 1} ${j + 1}`} type="number" min="0" value={Number.isFinite(option.price) ? option.price : ''} onChange={e => update(i, { options: entry.options!.map((o, n) => n === j ? { ...o, price: e.target.value === '' ? NaN : Number(e.target.value) } : o) })} className="border p-1" />
           <button type="button" onClick={() => update(i, { options: entry.options!.filter((_, n) => n !== j) })}>Remove option</button>
         </div>)}
         <button type="button" onClick={() => update(i, { options: [...entry.options!, { name: '', price: 0 }] })}>Add option</button>
-      </> : <label className="block">Price <input aria-label={`Price ${i + 1}`} type="number" min="0" value={entry.price ?? 0} onChange={e => update(i, { price: Number(e.target.value) })} className="border p-1" /></label>}
+      </> : <label className="block">Price <input aria-label={`Price ${i + 1}`} type="number" min="0" value={Number.isFinite(entry.price) ? entry.price : ''} onChange={e => update(i, { price: e.target.value === '' ? NaN : Number(e.target.value) })} className="border p-1" /></label>}
       <button type="button" onClick={() => setEntries(entries.filter((_, n) => n !== i))}>Remove {entry.options ? 'group' : 'extra'}</button>
     </fieldset>)}
     <button type="button" onClick={() => setEntries([...entries, { name: '', required: false, minSelections: 0, maxSelections: 1, options: [{ name: '', price: 0 }] }])}>Add option group</button>

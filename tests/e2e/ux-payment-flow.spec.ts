@@ -41,18 +41,26 @@ test('owner saves options with an omitted maximum without changing it', async ({
 
 test('owner options preserve the original on conflict', async ({ page }) => {
   await page.route('**/api/v1/auth/staff/me', route => route.fulfill({ json: { success: true, data: { id: 'owner', role: 'OWNER', restaurantId: 'r', setupCompleted: true } } }));
-  const raw = JSON.stringify([{ name: 'Extras', required: false, minSelections: 0, maxSelections: 1, options: [{ name: 'Butter', price: 5 }] }]);
+  const raw = JSON.stringify([{ name: 'Extras', required: false, minSelections: 0, maxSelections: 1, options: [{ name: 'Butter', price: 5 }] }, { name: 'Size', required: true, options: [{ name: 'Regular', price: 0 }, { name: 'Large', price: 15 }] }]);
   await page.route('**/api/v1/owner/menus/categories', route => route.fulfill({ json: { success: true, data: [{ id: 'c', name: 'Meals', isActive: true, items: [{ id: 'i', name: 'Dish', price: 100, isAvailable: true, modifiers: raw }] }] } }));
   let sent: any;
   await page.route('**/api/v1/owner/menus/items/i', async route => { sent = route.request().postDataJSON(); await route.fulfill({ status: 409, json: { success: false, message: 'Menu options changed. Refresh and try again.' } }); });
   await page.goto('/owner/menu');
   await page.getByRole('button', { name: 'Edit' }).click();
+  await page.getByLabel('Option price 1 1').fill('');
+  await page.getByRole('button', { name: 'Save options' }).click();
+  await expect(page.getByText('Check names, prices and selection limits before saving.')).toBeVisible();
+  expect(sent).toBeUndefined();
   await page.getByLabel('Option price 1 1').fill('10');
+  await page.getByLabel('Option price 2 2').fill('20');
   await page.getByRole('button', { name: 'Save options' }).click();
   await expect(page.getByText('Menu options changed. Refresh and try again.')).toBeVisible();
   expect(sent.expectedModifiers).toBe(raw);
   expect(sent.modifiers[0].options).toEqual([{ name: 'Butter', price: 10 }]);
+  expect(sent.modifiers[1].options).toEqual([{ name: 'Regular', price: 0 }, { name: 'Large', price: 20 }]);
+  expect(sent.modifiers[1].maxSelections).toBeUndefined();
   await expect(page.getByLabel('Option price 1 1')).toHaveValue('10');
+  await expect(page.getByLabel('Option price 2 2')).toHaveValue('20');
 });
 
 test('owner dish editor validates price and preserves failed edits', async ({ page }) => {

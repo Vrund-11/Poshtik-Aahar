@@ -58,6 +58,16 @@ test('reservation core serializes wallet holds and reserves a code once', async 
   const noRewards = await makeOrder(0);
   assert.equal(await db.$transaction(tx => reserveOrderRewards(tx, noRewards.id)), null);
 
+  const inconsistentCode = await db.rewardCode.create({ data: {
+    restaurantId: restaurant.id, customerId: codeOwner.id, code: randomUUID(),
+    title: 'Inconsistent', sourceType: 'TEST', rewardType: 'FIXED', rewardValue: 10,
+    redeemedOrderId: 'historical-order',
+  } });
+  const inconsistentOrder = await makeOrder(0, inconsistentCode.id);
+  await assert.rejects(db.$transaction(tx => reserveOrderRewards(tx, inconsistentOrder.id)), /Reward code changed/);
+  assert.equal(await db.rewardReservation.count({ where: { orderId: inconsistentOrder.id } }), 0);
+  assert.equal((await db.rewardCode.findUniqueOrThrow({ where: { id: inconsistentCode.id } })).redeemedOrderId, 'historical-order');
+
   const first = await makeOrder(0, code.id);
   const second = await makeOrder(0, code.id);
   const codes = await Promise.allSettled([

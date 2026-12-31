@@ -134,7 +134,8 @@ export class OrderService {
       orderItemsData,
       session.tableId,
       null,
-      guestPhone ? { guestName, guestPhone: guestPhone.replace(/\D/g, '').slice(-10) } : undefined
+      guestPhone ? { guestName, guestPhone: guestPhone.replace(/\D/g, '').slice(-10) } : undefined,
+      dbMenuItems.map(item => ({ id: item.id, name: item.name, price: item.price.toString(), modifiers: JSON.stringify(item.modifiers) }))
     );
 
     const sanitizedOrder = sanitizeOrder(order);

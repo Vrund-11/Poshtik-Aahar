@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { db } from '@foodmart/database';
+import { db, Prisma } from '@foodmart/database';
 import { formatInvoiceNumber } from '../../lib/invoice';
 import { getIstDayRange } from '../../lib/dateIst';
 import { enqueueInventoryOperation, inventoryPayloadForItems } from '../inventory/inventory-operations';
@@ -166,7 +166,8 @@ export class OrderRepository {
       method: 'CASH' | 'UPI' | 'CARD';
       confirmedBy: string;
     } | null,
-    guestContact?: { guestName?: string; guestPhone: string }
+    guestContact?: { guestName?: string; guestPhone: string },
+    qrMenuSnapshot?: Array<{ id: string; name: string; price: string; modifiers: string }>
   ) {
     return db.$transaction(async (tx) => {
       let sessionCustomerId: string | null = null;
@@ -190,6 +191,27 @@ export class OrderRepository {
             },
           });
         }
+      }
+      if (orderData.source === 'QR_GUEST' && qrMenuSnapshot) {
+        const ids = qrMenuSnapshot.map(item => item.id).sort();
+        try {
+          await tx.$queryRaw`SELECT id FROM "MenuItem" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR SHARE NOWAIT`;
+        } catch (error: any) {
+          if (error?.code === 'P2010' && error?.meta?.code === '55P03') {
+            throw new Error('Menu is being updated. Please retry your order.');
+          }
+          throw error;
+        }
+        const current = await tx.menuItem.findMany({
+          where: { id: { in: ids }, isAvailable: true, category: { menu: { restaurantId: orderData.restaurantId } } },
+          select: { id: true, name: true, price: true, modifiers: true },
+        });
+        const byId = new Map(current.map(item => [item.id, item]));
+        if (current.length !== ids.length || qrMenuSnapshot.some(item => {
+          const latest = byId.get(item.id);
+          return !latest || latest.name !== item.name || latest.price.toString() !== item.price ||
+            JSON.stringify(latest.modifiers) !== item.modifiers;
+        })) throw new Error('Menu changed. Please refresh the menu and retry your order.');
       }
       // Session lock serializes all table entry paths, including prepaid drafts.
       // Retain cancelled rounds so a later order never reuses an existing number.

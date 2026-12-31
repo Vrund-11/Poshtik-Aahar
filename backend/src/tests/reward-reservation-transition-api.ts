@@ -188,6 +188,17 @@ test('experimental transitions settle atomically, replay safely, and fail closed
   assert.equal((await db.rewardCode.findUniqueOrThrow({ where: { id: routeCase.code.id } })).status, 'EXPIRED');
   assert.equal((await db.rewardReservation.findUniqueOrThrow({ where: { orderId: routeCase.order.id } })).state, 'HELD');
 
+  // An ACTIVE code with prior redemption evidence must not be overwritten.
+  const conflictingCode = await fixture();
+  await paid(conflictingCode.order.id);
+  await db.rewardCode.update({ where: { id: conflictingCode.code.id }, data: {
+    redeemedOrderId: 'historical-order', redeemedAt: new Date(),
+  } });
+  await assert.rejects(transition(conflictingCode.order.id, 'CONSUMED'), /Reward code requires review/);
+  const preservedCode = await db.rewardCode.findUniqueOrThrow({ where: { id: conflictingCode.code.id } });
+  assert.equal(preservedCode.redeemedOrderId, 'historical-order');
+  assert.equal((await db.rewardReservation.findUniqueOrThrow({ where: { orderId: conflictingCode.order.id } })).state, 'HELD');
+
   const uncertain = await fixture();
   await db.order.update({ where: { id: uncertain.order.id }, data: { status: 'CANCELLED' } });
   await db.paymentAttempt.create({ data: {
