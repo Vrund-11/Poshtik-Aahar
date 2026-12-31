@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomInt, randomUUID } from 'node:crypto';
 import { db } from '@foodmart/database';
 import { PaymentService } from '../modules/payment/payment.service';
+import { paymentRouter } from '../modules/payment/payment.controller';
 import { takeawayRouter } from '../modules/takeaway/takeaway.controller';
 import { signAccessToken } from '../lib/jwt';
 
@@ -105,4 +106,27 @@ test('prepaid rewards and retry stay bound to the authenticated customer', async
   assert.equal(anonRow.customerId, null);
   assert.equal(anonRow.guestContact?.phone, contact.phone);
   assert.equal((await db.tableSession.findUniqueOrThrow({ where: { id: session.id } })).customerId, contact.id);
+
+  // Exercise validation through the public prepaid controller, including old saved carts.
+  await db.menuItem.update({ where: { id: item.id }, data: { modifiers: JSON.stringify([
+    { name: 'Sauce', options: [{ name: 'Mild', price: 5 }, { name: 'Hot', price: 10 }] },
+    { name: 'Size', options: [{ name: 'Mild', price: 20 }] },
+  ]) } });
+  const checkout = (selectedModifiers: unknown[]) => paymentRouter.request('/razorpay/create-order', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({
+      restaurantId: restaurant.id, guestName: 'Visitor', guestPhone: contact.phone,
+      items: [{ menuItemId: item.id, quantity: 1, selectedModifiers }], clientIdempotencyKey: randomUUID(),
+    }),
+  });
+  const response = await checkout([{ groupName: 'Sauce', name: 'Mild, Hot', price: 0 }]);
+  const payload: any = await response.json();
+  assert.equal(response.status, 200, JSON.stringify(payload));
+  const priced = await db.order.findUniqueOrThrow({ where: { id: payload.data.orderId }, include: { items: true } });
+  assert.equal(Number(priced.subtotal), 515);
+  assert.equal(JSON.parse(priced.items[0].selectedModifiers as string).length, 2);
+  const beforeInvalid = await db.order.count({ where: { restaurantId: restaurant.id } });
+  const rejected = await checkout([{ group: 'Size', name: 'Hot', price: 0 }]);
+  assert.equal(rejected.status, 400);
+  assert.match((await rejected.json() as any).message, /modifier/i);
+  assert.equal(await db.order.count({ where: { restaurantId: restaurant.id } }), beforeInvalid);
 });

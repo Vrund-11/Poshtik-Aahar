@@ -58,6 +58,16 @@ test('experimental transitions settle atomically, replay safely, and fail closed
   await Promise.all([transition(release.order.id, 'RELEASED'), transition(release.order.id, 'RELEASED')]);
   assert.equal((await db.rewardReservation.findUniqueOrThrow({ where: { orderId: release.order.id } })).state, 'RELEASED');
   await assert.rejects(transition(release.order.id, 'CONSUMED'), /finalized differently/);
+  // Evidence discovered after release must be reported, not treated as a safe replay.
+  await db.paymentAttempt.create({ data: {
+    orderId: release.order.id, receipt: randomUUID(), requestHash: 'test', merchantKeyHash: 'test',
+  } });
+  await assert.rejects(transition(release.order.id, 'RELEASED'), /reconciliation/);
+  assert.equal((await db.rewardReservation.findUniqueOrThrow({ where: { orderId: release.order.id } })).state, 'RELEASED');
+
+  await db.order.update({ where: { id: first.order.id }, data: { gatewayPaymentId: randomUUID() } });
+  await assert.rejects(transition(first.order.id, 'CONSUMED'), /reconciliation/);
+  assert.equal(await db.loyaltyTransaction.count({ where: { orderId: first.order.id, type: 'REDEEMED' } }), 1);
 
   const badAmount = await fixture();
   await paid(badAmount.order.id, 409);

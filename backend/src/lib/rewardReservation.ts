@@ -45,7 +45,13 @@ export async function transitionOrderRewardReservation(
       hold.points.lt(0) || hold.points.gt(order.discountAmount)) {
     throw new Error('Reservation does not match order snapshot');
   }
-  if (hold.state === target) return hold;
+  // A replay must surface gateway evidence that appeared after finalization.
+  if (hold.state === target) {
+    if (order.type !== 'TAKEAWAY' || order.gatewayOrderId || order.gatewayPaymentId || order.paymentAttempt) {
+      throw new Error('Gateway or unsupported order requires reconciliation');
+    }
+    return hold;
+  }
   if (hold.state !== 'HELD') throw new Error('Reservation already finalized differently');
   // Provider attempts may capture late, including when no gateway ID exists.
   if (order.type !== 'TAKEAWAY' || order.gatewayOrderId || order.gatewayPaymentId || order.paymentAttempt) {

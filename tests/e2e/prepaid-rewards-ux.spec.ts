@@ -1,5 +1,48 @@
 import { test, expect } from '@playwright/test';
 
+test('takeaway modifier choice survives menu to counter checkout', async ({ page }) => {
+  const modifiers = JSON.stringify([{
+    name: 'Size', required: true, minSelections: 1, maxSelections: 1,
+    options: [{ name: 'Regular', price: 0 }, { name: 'Large', price: 25 }],
+  }, {
+    name: 'Extras', required: false, minSelections: 0, maxSelections: 2,
+    options: [{ name: 'Cheese', price: 10 }],
+  }]);
+  await page.route('**/api/v1/restaurants/rest-ui', route =>
+    route.fulfill({ json: { success: true, data: { name: 'Test Restaurant' } } }));
+  await page.route('**/api/v1/menus/rest-ui/menu', route => route.fulfill({ json: {
+    success: true, data: [{ id: 'cat-1', name: 'Meals', sortOrder: 0, items: [{
+      id: 'meal-1', name: 'Meal', price: 100, isVeg: true, isAvailable: true, description: '', modifiers,
+    }] }],
+  } }));
+  await page.route('**/api/v1/loyalty/preview', route =>
+    route.fulfill({ json: { success: true, data: {} } }));
+  let requestBody: any;
+  await page.route('**/api/v1/takeaway', async route => {
+    requestBody = route.request().postDataJSON();
+    await route.fulfill({ status: 400, json: { success: false, message: 'Test order rejected' } });
+  });
+  await page.goto('/takeaway/rest-ui/menu');
+  await page.getByRole('button', { name: 'Customize & Add' }).click();
+  await page.getByLabel('Large').check();
+  await page.getByLabel('Cheese').check();
+  await page.getByPlaceholder('No onion, less spicy...').fill('Mild');
+  await page.getByRole('button', { name: /Add to basket/ }).click();
+  await expect(page.getByRole('link', { name: /1 items · ₹141.75/ })).toBeVisible();
+  await page.getByRole('link', { name: /Review Basket/ }).click();
+  await expect(page.getByText('Large, Cheese')).toBeVisible();
+  await page.getByPlaceholder('Your Name (e.g. Rahul)').fill('Guest');
+  await page.getByPlaceholder('10-digit WhatsApp / Mobile Number').fill('9876543210');
+  await page.getByRole('button', { name: /Pay at Counter/ }).click();
+  await page.getByRole('button', { name: 'Place Takeaway Order' }).click();
+  await expect.poll(() => requestBody?.items?.[0]?.selectedModifiers).toEqual([
+    expect.objectContaining({ groupName: 'Size', name: 'Large', price: expect.any(Number) }),
+    expect.objectContaining({ groupName: 'Extras', name: 'Cheese', price: expect.any(Number) }),
+  ]);
+  expect(requestBody.items[0]).toMatchObject({ menuItemId: 'meal-1', quantity: 1, notes: 'Mild' });
+  await expect(page.getByText('Test order rejected')).toBeVisible();
+});
+
 test('prepaid dine-in explains and skips unavailable automatic rewards', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('foodmood_dinein_session', JSON.stringify({ state: {

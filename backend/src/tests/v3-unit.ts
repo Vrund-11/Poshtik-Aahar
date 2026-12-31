@@ -230,6 +230,18 @@ test('modifier pricing respects groups, legacy carts, and ambiguity', () => {
   assert.throws(() => resolveServerItemPricing(commaName, [{ groupName: 'Choice', name: 'A, B' }]), /ambiguous/);
 });
 
+test('modifier pricing enforces explicitly configured positive maximums', () => {
+  const item = { price: 100, modifiers: [
+    { name: 'Sauce', maxSelections: 1, options: [{ name: 'Mild', price: 5 }, { name: 'Hot', price: 10 }] },
+    { name: 'Extras', options: [{ name: 'A', price: 1 }, { name: 'B', price: 2 }] },
+  ] };
+  const option = (group: string, name: string) => ({ group, name, price: 0 });
+  assert.equal(resolveServerItemPricing(item, [option('Sauce', 'Mild'), option('Sauce', 'Mild')]).unitPrice, 105);
+  assert.equal(resolveServerItemPricing(item, [option('Extras', 'A'), option('Extras', 'B')]).unitPrice, 103);
+  assert.throws(() => resolveServerItemPricing(item, [option('Sauce', 'Mild'), option('Sauce', 'Hot')]), /no more than 1/);
+  assert.throws(() => resolveServerItemPricing(item, [{ groupName: 'Sauce', name: 'Mild, Hot' }]), /no more than 1/);
+});
+
 test('getIstDayRange produces accurate IST-to-UTC 24h day bounds', () => {
   const { startDate, endDate, dateKey } = getIstDayRange('2026-12-09');
   assert.equal(dateKey, '2026-12-09');
