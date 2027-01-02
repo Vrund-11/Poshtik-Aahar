@@ -1,5 +1,91 @@
 import { test, expect } from '@playwright/test';
 
+test('takeaway retry key survives a failed response and reload, and changes with the basket request', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (!localStorage.getItem('foodmood_cart')) localStorage.setItem('foodmood_cart', JSON.stringify({ state: {
+      restaurantId: 'retry-ui', gstPercent: 0, items: [{ id: 'meal', menuItemId: 'meal', name: 'Meal', price: 100, quantity: 1, selectedModifiers: [] }],
+    }, version: 0 }));
+    localStorage.setItem('foodmood_guest_profile', JSON.stringify({ guestName: 'Guest', guestPhone: '9876543210' }));
+  });
+  await page.route('**/api/v1/restaurants/retry-ui', route => route.fulfill({ json: { success: true, data: {} } }));
+  await page.route('**/api/v1/loyalty/preview', route => route.fulfill({ json: { success: true, data: {} } }));
+  const keys: string[] = [];
+  await page.route('**/api/v1/takeaway', async route => {
+    keys.push(route.request().postDataJSON().clientIdempotencyKey);
+    if (keys.length === 1) return route.fulfill({ status: 503, json: { success: false, message: 'Temporary failure' } });
+    if (keys.length === 2) return route.fulfill({ status: 409, json: { success: false, message: 'Checkout key already used. Contact the restaurant if an order was placed.' } });
+    return route.fulfill({ json: { success: true, data: { id: 'order-ui', tokenNumber: 7 } } });
+  });
+  await page.goto('/takeaway/retry-ui/cart');
+  await page.getByRole('button', { name: /Pay at Counter/ }).click();
+  await page.getByRole('button', { name: 'Place Takeaway Order' }).click();
+  await expect.poll(() => keys.length).toBe(1);
+  await expect(page.getByText('Temporary failure')).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: /Pay at Counter/ }).click();
+  await page.getByRole('button', { name: 'Place Takeaway Order' }).click();
+  await expect.poll(() => keys.length).toBe(2);
+  expect(keys[1]).toBe(keys[0]);
+  await expect(page.getByText('Checkout key already used. Contact the restaurant if an order was placed.')).toBeVisible();
+  await expect(page).toHaveURL(/\/takeaway\/retry-ui\/cart/);
+  await expect(page.getByText('Meal', { exact: true })).toBeVisible();
+  await page.getByPlaceholder('Cutlery preferences, sauces on side...').fill('Extra napkins');
+  let warning = '';
+  page.once('dialog', async dialog => { warning = dialog.message(); await dialog.dismiss(); });
+  await page.getByRole('button', { name: 'Place Takeaway Order' }).click();
+  expect(warning).toMatch(/earlier checkout may have reached/i);
+  await expect(page.getByText('The earlier checkout may have been received.', { exact: false })).toBeVisible();
+  expect(keys.length).toBe(2);
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Place Takeaway Order' }).click();
+  await expect.poll(() => keys.length).toBe(3);
+  expect(keys[2]).not.toBe(keys[1]);
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('foodmart_takeaway_attempt_retry-ui'))).toBeNull();
+});
+
+test('takeaway checkout refuses to submit if attempt storage is unavailable', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('foodmood_cart', JSON.stringify({ state: {
+      restaurantId: 'blocked-ui', gstPercent: 0, items: [{ id: 'meal', menuItemId: 'meal', name: 'Meal', price: 100, quantity: 1, selectedModifiers: [] }],
+    }, version: 0 }));
+    localStorage.setItem('foodmood_guest_profile', JSON.stringify({ guestName: 'Guest', guestPhone: '9876543210' }));
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (this === sessionStorage && key.startsWith('foodmart_takeaway_attempt_')) throw new Error('storage blocked');
+      return original.call(this, key, value);
+    };
+  });
+  await page.route('**/api/v1/restaurants/blocked-ui', route => route.fulfill({ json: { success: true, data: {} } }));
+  await page.route('**/api/v1/loyalty/preview', route => route.fulfill({ json: { success: true, data: {} } }));
+  let attempts = 0;
+  await page.route('**/api/v1/takeaway', route => { attempts++; return route.abort(); });
+  await page.goto('/takeaway/blocked-ui/cart');
+  await page.getByRole('button', { name: /Pay at Counter/ }).click();
+  await page.getByRole('button', { name: 'Place Takeaway Order' }).click();
+  await expect(page.getByText('Cannot safely resume or save this checkout attempt.', { exact: false })).toBeVisible();
+  expect(attempts).toBe(0);
+});
+
+test('takeaway refuses malformed saved attempt instead of issuing a new key', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('foodmood_cart', JSON.stringify({ state: {
+      restaurantId: 'corrupt-ui', gstPercent: 0, items: [{ id: 'meal', menuItemId: 'meal', name: 'Meal', price: 100, quantity: 1, selectedModifiers: [] }],
+    }, version: 0 }));
+    localStorage.setItem('foodmood_guest_profile', JSON.stringify({ guestName: 'Guest', guestPhone: '9876543210' }));
+    sessionStorage.setItem('foodmart_takeaway_attempt_corrupt-ui', JSON.stringify({ fingerprint: 'missing-key' }));
+  });
+  await page.route('**/api/v1/restaurants/corrupt-ui', route => route.fulfill({ json: { success: true, data: {} } }));
+  await page.route('**/api/v1/loyalty/preview', route => route.fulfill({ json: { success: true, data: {} } }));
+  let attempts = 0;
+  await page.route('**/api/v1/takeaway', route => { attempts++; return route.abort(); });
+  await page.goto('/takeaway/corrupt-ui/cart');
+  await page.getByRole('button', { name: /Pay at Counter/ }).click();
+  await page.getByRole('button', { name: 'Place Takeaway Order' }).click();
+  await expect(page.getByText('Cannot safely resume or save this checkout attempt.', { exact: false })).toBeVisible();
+  expect(attempts).toBe(0);
+  expect(await page.evaluate(() => sessionStorage.getItem('foodmart_takeaway_attempt_corrupt-ui'))).toBe('{"fingerprint":"missing-key"}');
+});
+
 test('dine-in menu change preserves the basket and offers updated menu', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('foodmood_dinein_session', JSON.stringify({ state: { activeSession: { id: 'qr-ui', tableId: 't', tableNumber: 1, restaurantId: 'rest-ui', restaurantName: 'Test', status: 'ACTIVE' } }, version: 0 }));
@@ -18,6 +104,54 @@ test('dine-in menu change preserves the basket and offers updated menu', async (
   await expect(page.getByText('Updated Meal')).toBeVisible();
   const cart = await page.evaluate(() => JSON.parse(localStorage.getItem('foodmood_cart') || '{}'));
   expect(cart.state.items[0].name).toBe('Meal');
+});
+
+for (const message of ['Menu changed. Please refresh the menu and retry your order.', 'Tax settings changed. Please refresh and retry your order.']) {
+  test(`takeaway keeps basket when checkout reports ${message.split('.')[0]}`, async ({ page }) => {
+    await page.addInitScript(() => {
+      localStorage.setItem('foodmood_cart', JSON.stringify({ state: { restaurantId: 'recover-ui', gstPercent: 5,
+        items: [{ id: 'meal', menuItemId: 'meal', name: 'Meal', price: 100, quantity: 1, selectedModifiers: [] }] }, version: 0 }));
+      localStorage.setItem('foodmood_guest_profile', JSON.stringify({ guestName: 'Guest', guestPhone: '9876543210' }));
+    });
+    await page.route('**/api/v1/restaurants/recover-ui', route => route.fulfill({ json: { success: true, data: {} } }));
+    await page.route('**/api/v1/loyalty/preview', route => route.fulfill({ json: { success: true, data: {} } }));
+    await page.route('**/api/v1/takeaway', route => route.fulfill({ status: 400, json: { success: false, message } }));
+    await page.route('**/api/v1/menus/recover-ui/menu', route => route.fulfill({ json: { success: true, data: [
+      { id: 'category', name: 'Meals', items: [{ id: 'meal', name: 'Fresh Meal', price: 120, isVeg: true, isAvailable: true, modifiers: '[]' }] },
+    ] } }));
+    await page.goto('/takeaway/recover-ui/cart');
+    await page.getByRole('button', { name: /Pay at Counter/ }).click();
+    await page.getByRole('button', { name: 'Place Takeaway Order' }).click();
+    await expect(page.getByText('Your basket is saved.', { exact: false })).toBeVisible();
+    await expect(page.getByText('Confirm the current total with the restaurant before ordering.', { exact: false })).toBeVisible();
+    await page.getByRole('button', { name: 'Review updated menu' }).click();
+    await expect(page.getByText('Fresh Meal', { exact: true })).toBeVisible();
+    const basket = await page.evaluate(() => JSON.parse(localStorage.getItem('foodmood_cart') || '{}'));
+    expect(basket.state.items[0].name).toBe('Meal');
+  });
+}
+
+test('dine-in tax change keeps basket and explains outdated total', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('foodmood_dinein_session', JSON.stringify({ state: { activeSession: {
+      id: 'tax-ui', tableId: 't', tableNumber: 1, restaurantId: 'rest-ui', restaurantName: 'Test', status: 'ACTIVE',
+    } }, version: 0 }));
+    localStorage.setItem('foodmood_cart', JSON.stringify({ state: { restaurantId: 'rest-ui', gstPercent: 5,
+      items: [{ id: 'meal', menuItemId: 'meal', name: 'Meal', price: 100, quantity: 1, selectedModifiers: [] }] }, version: 0 }));
+    localStorage.setItem('foodmood_guest_profile', JSON.stringify({ guestName: 'Guest', guestPhone: '9876543210' }));
+  });
+  await page.route('**/api/v1/auth/customer/me', route => route.fulfill({ json: { success: false } }));
+  await page.route('**/api/v1/sessions/tax-ui', route => route.fulfill({ json: { success: true, data: { orders: [] } } }));
+  await page.route('**/api/v1/restaurants/rest-ui', route => route.fulfill({ json: { success: true, data: {} } }));
+  await page.route('**/api/v1/orders', route => route.fulfill({ status: 400, json: { success: false,
+    message: 'Tax settings changed. Please refresh and retry your order.' } }));
+  await page.goto('/dine-in/tax-ui/cart');
+  await page.getByRole('button', { name: /Send Order to Kitchen/ }).click();
+  await expect(page.getByText('Your basket is saved.', { exact: false })).toBeVisible();
+  await expect(page.getByText('Confirm the current total with the restaurant before ordering.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Review updated menu' })).toBeVisible();
+  const basket = await page.evaluate(() => JSON.parse(localStorage.getItem('foodmood_cart') || '{}'));
+  expect(basket.state.items[0].name).toBe('Meal');
 });
 
 test('takeaway legacy flat options have no fabricated group', async ({ page }) => {

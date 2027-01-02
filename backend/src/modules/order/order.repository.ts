@@ -5,7 +5,7 @@ import { getIstDayRange } from '../../lib/dateIst';
 import { enqueueInventoryOperation, inventoryPayloadForItems } from '../inventory/inventory-operations';
 
 type MenuSnapshot = Array<{ id: string; name: string; price: string; modifiers: string }>;
-async function lockMenuSnapshot(tx: Prisma.TransactionClient, restaurantId: string, snapshot: MenuSnapshot) {
+export async function lockMenuSnapshot(tx: Prisma.TransactionClient, restaurantId: string, snapshot: MenuSnapshot) {
   const ids = snapshot.map(item => item.id).sort();
   if (!ids.length) throw new Error('Order has no menu items');
   try {

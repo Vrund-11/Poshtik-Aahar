@@ -17,6 +17,7 @@ import { computeGstTotals } from '../../lib/invoice';
 import { evaluateCheckoutRewards, completeOrderLoyaltyRewards } from '../../lib/loyaltyEngine';
 import { enqueueInventoryOperation, inventoryPayloadForItems } from '../inventory/inventory-operations';
 import { makeOrderAccessKey, verifyOrderAccessKey } from '../../lib/orderAccess';
+import { lockMenuSnapshot } from '../order/order.repository';
 
 const router = new Hono();
 
@@ -205,7 +206,19 @@ router.post('/', optionalAuthMiddleware(), zValidator('json', placeTakeawayOrder
   );
 
   // Create takeaway order
-  const order = await db.$transaction(async tx => {
+  const menuSnapshot = dbMenuItems.map(item => ({ id: item.id, name: item.name, price: item.price.toString(), modifiers: JSON.stringify(item.modifiers) }));
+  const taxSnapshot = JSON.stringify(taxConfig);
+  let order;
+  try {
+  order = await db.$transaction(async tx => {
+    await lockMenuSnapshot(tx, restaurantId, menuSnapshot);
+    const restaurants = await tx.$queryRaw<Array<{ id: string; status: string; allowTakeaway: boolean }>>`
+      SELECT id, status, "allowTakeaway" FROM "Restaurant" WHERE id = ${restaurantId} FOR UPDATE`;
+    if (!restaurants.length || !['ACTIVE', 'TRIAL'].includes(restaurants[0].status) || !restaurants[0].allowTakeaway) {
+      throw new Error('Restaurant is no longer accepting takeaway orders.');
+    }
+    const currentTax = await tx.taxConfig.findUnique({ where: { restaurantId } });
+    if (JSON.stringify(currentTax) !== taxSnapshot) throw new Error('Tax settings changed. Please refresh and retry your order.');
     const created = await tx.order.create({
     data: {
       customerId,
@@ -243,6 +256,16 @@ router.post('/', optionalAuthMiddleware(), zValidator('json', placeTakeawayOrder
     await enqueueInventoryOperation(tx, { orderId: created.id, restaurantId, operation: 'DEDUCT', payload });
     return created;
   });
+
+  } catch (error) {
+    if (error instanceof Error && ['Menu is being updated. Please retry your order.',
+      'Menu changed. Please refresh the menu and retry your order.',
+      'Tax settings changed. Please refresh and retry your order.',
+      'Restaurant is no longer accepting takeaway orders.'].includes(error.message)) {
+      return c.json({ success: false, message: error.message }, 409);
+    }
+    throw error;
+  }
 
   const orderAccessKey = makeOrderAccessKey(order.id);
   const sanitized = { ...sanitizeOrder(order), orderAccessKey };

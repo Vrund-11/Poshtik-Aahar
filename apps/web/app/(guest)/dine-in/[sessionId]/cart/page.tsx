@@ -265,9 +265,9 @@ export default function DineInCartPage() {
                 {error && (
                   <div className="bg-red-50 border border-red-200 text-red-700 text-xs p-3 rounded-lg font-medium">
                     {error}
-                    {error.startsWith('Menu changed.') && (
+                    {(error.startsWith('Menu changed.') || error.startsWith('Tax settings changed.')) && (
                       <div className="mt-2 space-y-2">
-                        <p>Your basket is saved. Review the updated menu, then remove and re-add any changed dishes before ordering.</p>
+                        <p>Your basket is saved. Prices and tax shown here may be out of date. {error.startsWith('Menu changed.') ? 'Remove and re-add changed dishes from the updated menu. ' : ''}Confirm the current total with the restaurant before ordering.</p>
                         <button type="button" className="font-bold underline" onClick={() => {
                           void queryClient.invalidateQueries({ queryKey: queryKeys.menu(activeSession.restaurantId) });
                           router.push(`/dine-in/${sessionId}/menu`);

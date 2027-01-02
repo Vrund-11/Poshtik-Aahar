@@ -125,4 +125,53 @@ test('guest takeaway contact does not claim an existing customer account', async
   assert.equal(malformed.status, 400);
   assert.match((await malformed.json() as any).message, /configuration is invalid/);
   assert.equal(await db.order.count({ where: { restaurantId: restaurant.id } }), afterValid);
+
+  // Mutate only after the controller has read its snapshots and before its transaction.
+  await db.menuItem.update({ where: { id: item.id }, data: { modifiers: '[]', price: 100 } });
+  const taxDelegate = db.taxConfig as any;
+  const originalFind = taxDelegate.findUnique;
+  const counts = async () => ({
+    orders: await db.order.count({ where: { restaurantId: restaurant.id } }),
+    operations: await db.inventoryOperation.count({ where: { restaurantId: restaurant.id } }),
+  });
+  const stableCounts = await counts();
+  async function rejectAfterChange(change: () => Promise<unknown>, message: RegExp) {
+    let injected = false;
+    taxDelegate.findUnique = async (...args: any[]) => {
+      const value = await originalFind.apply(taxDelegate, args);
+      if (!injected) { injected = true; await change(); }
+      return value;
+    };
+    try {
+      const response = await place({ ...base, guestName: 'Visitor', guestPhone: phone, clientIdempotencyKey: randomUUID() });
+      assert.equal(injected, true);
+      assert.equal(response.status, 409);
+      assert.match((await response.json() as any).message, message);
+      assert.deepEqual(await counts(), stableCounts);
+    } finally { taxDelegate.findUnique = originalFind; }
+  }
+  await rejectAfterChange(() => db.menuItem.update({ where: { id: item.id }, data: { price: 125 } }), /Menu changed/);
+  await rejectAfterChange(() => db.taxConfig.create({ data: { restaurantId: restaurant.id, gstPercent: 10 } }), /Tax settings changed/);
+  await rejectAfterChange(() => db.taxConfig.update({ where: { restaurantId: restaurant.id }, data: { gstPercent: 20 } }), /Tax settings changed/);
+  const afterRace = await place({ ...base, guestName: 'Visitor', guestPhone: phone, clientIdempotencyKey: randomUUID() });
+  assert.equal(afterRace.status, 200);
+  assert.equal(Number((await afterRace.json() as any).data.subtotal), 125);
+
+  let acquired!: () => void;
+  let release!: () => void;
+  const locked = new Promise<void>(resolve => { acquired = resolve; });
+  const proceed = new Promise<void>(resolve => { release = resolve; });
+  const writer = db.$transaction(async tx => {
+    await tx.menuItem.update({ where: { id: item.id }, data: { price: 150 } });
+    acquired();
+    await proceed;
+  }, { timeout: 15000 });
+  await locked;
+  try {
+    const beforeContention = await counts();
+    const blocked = await place({ ...base, guestName: 'Visitor', guestPhone: phone, clientIdempotencyKey: randomUUID() });
+    assert.equal(blocked.status, 409);
+    assert.match((await blocked.json() as any).message, /Menu is being updated/);
+    assert.deepEqual(await counts(), beforeContention);
+  } finally { release(); await writer; }
 });

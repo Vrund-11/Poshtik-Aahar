@@ -127,6 +127,7 @@ jobs:
             "foodmart_loyalty_settlement_ci:backend/src/tests/loyalty-settlement-concurrency-api.ts:test"
             "foodmart_cross_path_wallet_ci:backend/src/tests/loyalty-cross-path-wallet-api.ts:test"
             "foodmart_prepaid_identity_ci:backend/src/tests/prepaid-customer-identity-api.ts:development:true"
+            "foodmart_prepaid_snapshot_ci:backend/src/tests/prepaid-snapshot-api.ts:development:true"
             "foodmart_prepaid_wallet_race_ci:backend/src/tests/prepaid-wallet-race-api.ts:development:true"
             "foodmart_reward_evaluation_ci:backend/src/tests/reward-evaluation-safety-api.ts:test"
             "foodmart_guest_profile_ci:backend/src/tests/guest-profile-name-api.ts:test"

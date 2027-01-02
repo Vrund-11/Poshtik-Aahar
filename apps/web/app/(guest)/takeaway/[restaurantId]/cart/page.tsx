@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { api } from '@foodmart/shared';
+import { api, queryKeys } from '@foodmart/shared';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   useCartStore,
   selectCartSubtotal,
@@ -16,6 +17,7 @@ import { Button, EmptyState } from '@/components/ui';
 export default function TakeawayCartPage() {
   const { restaurantId } = useParams();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { items: cartItems, updateQuantity, clearCart } = useCartStore();
   const cartSubtotal = useCartStore(selectCartSubtotal);
   const cartTax = useCartStore(selectCartTax);
@@ -23,6 +25,7 @@ export default function TakeawayCartPage() {
 
   const [restaurantName, setRestaurantName] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const submissionInFlight = useRef(false);
   const [paymentOption, setPaymentOption] = useState<'ONLINE' | 'UPI' | 'COUNTER'>('ONLINE');
   const [error, setError] = useState('');
   const [takeawayNotes, setTakeawayNotes] = useState('');
@@ -99,7 +102,7 @@ export default function TakeawayCartPage() {
   }, [restaurantId]);
 
   const handlePlaceOrder = async () => {
-    if (cartItems.length === 0 || !restaurantId) return;
+    if (cartItems.length === 0 || !restaurantId || submissionInFlight.current) return;
     setError('');
 
     const cleanPhone = guestPhone.replace(/\D/g, '').slice(-10);
@@ -114,12 +117,42 @@ export default function TakeawayCartPage() {
       );
     }
 
+    // Retain the same key for uncertain responses and reloads in this tab.
+    // Without durable tab storage, refuse checkout rather than risk duplicates.
+    const storageKey = `foodmart_takeaway_attempt_${restaurantId}`;
+    const fingerprint = JSON.stringify({
+      restaurantId: String(restaurantId), guestName: guestName.trim(), guestPhone: cleanPhone,
+      rewardCode: appliedManualCode || null, skipAuto, paymentOption, prepaidOnly,
+      items: cartItems.map(({ menuItemId, quantity, notes, selectedModifiers }) => ({ menuItemId, quantity, notes: notes || '', selectedModifiers })),
+      notes: takeawayNotes,
+    });
+    let idempotencyKey: string;
+    try {
+      const rawAttempt = sessionStorage.getItem(storageKey);
+      const saved = rawAttempt === null ? null : JSON.parse(rawAttempt);
+      if (rawAttempt !== null && (!saved || typeof saved !== 'object' ||
+          typeof saved.fingerprint !== 'string' || !saved.fingerprint ||
+          typeof saved.key !== 'string' || !saved.key.trim())) {
+        throw new Error('Invalid saved attempt');
+      }
+      if (saved && saved.fingerprint !== fingerprint && !window.confirm(
+        'An earlier checkout may have reached the restaurant. Contact the restaurant to check before placing another order. Start a separate order anyway?'
+      )) {
+        setError('The earlier checkout may have been received. Contact the restaurant before starting a separate order.');
+        return;
+      }
+      idempotencyKey = saved?.fingerprint === fingerprint && typeof saved?.key === 'string' && saved.key
+        ? saved.key
+        : typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `tk_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+      sessionStorage.setItem(storageKey, JSON.stringify({ fingerprint, key: idempotencyKey }));
+    } catch {
+      setError('Cannot safely resume or save this checkout attempt. Contact the restaurant to check for an existing order before trying again.');
+      return;
+    }
+    submissionInFlight.current = true;
     setSubmitting(true);
-
-    const idempotencyKey =
-      typeof crypto !== 'undefined' && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `tk_${Date.now()}_${Math.random().toString(36).slice(2)}`;
 
     const payload = {
       restaurantId: String(restaurantId),
@@ -155,6 +188,7 @@ export default function TakeawayCartPage() {
             );
           }
         }
+        try { sessionStorage.removeItem(storageKey); } catch { /* The confirmed order remains complete. */ }
         clearCart();
         const keyParam = confirmed?.orderAccessKey ? `&key=${encodeURIComponent(confirmed.orderAccessKey)}` : '';
         router.push(
@@ -175,6 +209,7 @@ export default function TakeawayCartPage() {
             localStorage.setItem(`foodmart_loyalty_${restaurantId}`, res.data.loyaltyToken);
           }
         }
+        try { sessionStorage.removeItem(storageKey); } catch { /* The confirmed order remains complete. */ }
         clearCart();
         const keyParam = res.data.orderAccessKey ? `&key=${encodeURIComponent(res.data.orderAccessKey)}` : '';
         router.push(
@@ -186,6 +221,7 @@ export default function TakeawayCartPage() {
     } catch (err: any) {
       setError(err.message || 'Failed to place takeaway order.');
     } finally {
+      submissionInFlight.current = false;
       setSubmitting(false);
     }
   };
@@ -227,6 +263,15 @@ export default function TakeawayCartPage() {
           {error && (
             <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
               {error}
+              {(error.startsWith('Menu changed.') || error.startsWith('Tax settings changed.')) && (
+                <div className="mt-2 space-y-2">
+                  <p>Your basket is saved. Prices and tax shown here may be out of date. {error.startsWith('Menu changed.') ? 'Remove and re-add changed dishes from the updated menu. ' : ''}Confirm the current total with the restaurant before ordering.</p>
+                  <button type="button" className="font-bold underline" onClick={() => {
+                    void queryClient.invalidateQueries({ queryKey: queryKeys.menu(String(restaurantId)) });
+                    router.push(`/takeaway/${restaurantId}/menu`);
+                  }}>Review updated menu</button>
+                </div>
+              )}
             </div>
           )}
 

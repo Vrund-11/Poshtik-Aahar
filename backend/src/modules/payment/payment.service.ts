@@ -7,7 +7,7 @@ import { resolveServerItemPricing } from '../../lib/pricing';
 import { publish } from '../../lib/sse';
 import { sendPushToRestaurantStaff } from '../../lib/push';
 import { enqueueInventoryOperation, inventoryPayloadForItems } from '../inventory/inventory-operations';
-import { OrderRepository } from '../order/order.repository';
+import { lockMenuSnapshot, OrderRepository } from '../order/order.repository';
 import { makeOrderAccessKey } from '../../lib/orderAccess';
 import { evaluateCheckoutRewards, completeOrderLoyaltyRewards } from '../../lib/loyaltyEngine';
 import {
@@ -279,6 +279,18 @@ export class PaymentService {
           where: { id: sessionId },
           data: { guestPhone, ...(guestName ? { guestName } : {}) },
         });
+      }
+      // Match QR/counter lock order and reject stale snapshots before persisting
+      // an attempt or contacting a payment provider.
+      await lockMenuSnapshot(tx, restaurantId, dbItems.map(item => ({
+        id: item.id, name: item.name, price: item.price.toString(), modifiers: JSON.stringify(item.modifiers),
+      })));
+      const lockedRestaurant = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM "Restaurant" WHERE id = ${restaurantId} FOR UPDATE`;
+      if (!lockedRestaurant.length) throw new Error('Restaurant no longer available');
+      const currentTax = await tx.taxConfig.findUnique({ where: { restaurantId } });
+      if (JSON.stringify(currentTax) !== JSON.stringify(taxConfig)) {
+        throw new Error('Tax settings changed. Please refresh and retry your order.');
       }
       const roundNumber = sessionId
         ? ((await tx.order.aggregate({ where: { sessionId }, _max: { roundNumber: true } }))._max.roundNumber || 0) + 1
