@@ -75,4 +75,49 @@ test('counter phone is contact data, not customer authentication', async t => {
   const afterRollback = await db.tableSession.findUniqueOrThrow({ where: { id: active.id } });
   assert.equal(afterRollback.guestName, 'Another guest');
   assert.equal(afterRollback.guestPhone, '9123456780');
+
+  // Change price after it has been read but before each counter transaction.
+  const freshTable = await db.table.create({ data: { floorId: first.floorId, number: 3, capacity: 2 } });
+  const before = await db.order.count({ where: { restaurantId: restaurant.id } });
+  const original = OrderRepository.findTaxConfig;
+  let nextPrice = 70;
+  OrderRepository.findTaxConfig = async restaurantId => {
+    await db.menuItem.update({ where: { id: item.id }, data: { price: nextPrice++ } });
+    return original.call(OrderRepository, restaurantId);
+  };
+  try {
+    for (const request of [
+      { ...base, orderType: 'DINE_IN' as const, tableId: second.id },
+      { ...base, orderType: 'DINE_IN' as const, tableId: freshTable.id },
+      { ...base, orderType: 'TAKEAWAY' as const, markPaid: true, paymentMethod: 'CASH' as const },
+    ]) await assert.rejects(OrderService.placeCounterOrder(staffId, request), /Menu changed/);
+  } finally { OrderRepository.findTaxConfig = original; }
+  assert.equal(await db.order.count({ where: { restaurantId: restaurant.id } }), before);
+  assert.equal(await db.tableSession.count({ where: { tableId: freshTable.id } }), 0);
+  const accepted = await OrderService.placeCounterOrder(staffId, { ...base, orderType: 'TAKEAWAY' });
+  assert.equal(Number(accepted.subtotal), 72);
+
+  const beforeTax = await db.order.count({ where: { restaurantId: restaurant.id } });
+  let taxRate = 10;
+  OrderRepository.findTaxConfig = async restaurantId => {
+    const snapshot = await original.call(OrderRepository, restaurantId);
+    const rate = taxRate++;
+    await db.taxConfig.upsert({
+      where: { restaurantId },
+      create: { restaurantId, gstPercent: rate, cgstPercent: rate / 2, sgstPercent: rate / 2 },
+      update: { gstPercent: rate, cgstPercent: rate / 2, sgstPercent: rate / 2 },
+    });
+    return snapshot;
+  };
+  try {
+    for (const request of [
+      { ...base, orderType: 'DINE_IN' as const, tableId: second.id },
+      { ...base, orderType: 'DINE_IN' as const, tableId: freshTable.id },
+      { ...base, orderType: 'TAKEAWAY' as const, markPaid: true, paymentMethod: 'CASH' as const },
+    ]) await assert.rejects(OrderService.placeCounterOrder(staffId, request), /Tax settings changed/);
+  } finally { OrderRepository.findTaxConfig = original; }
+  assert.equal(await db.order.count({ where: { restaurantId: restaurant.id } }), beforeTax);
+  assert.equal(await db.tableSession.count({ where: { tableId: freshTable.id } }), 0);
+  const taxRetry = await OrderService.placeCounterOrder(staffId, { ...base, orderType: 'TAKEAWAY' });
+  assert.equal(Number(taxRetry.subtotal), 72);
 });

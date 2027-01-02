@@ -1113,15 +1113,12 @@ router.delete('/staff/:id', async (c) => {
 
 router.get('/tax', async (c) => {
   const restaurantId = c.get('restaurantId' as any);
-  let tax = await db.taxConfig.findUnique({
-    where: { restaurantId },
+  const tax = await db.$transaction(async tx => {
+    const rows = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM "Restaurant" WHERE id = ${restaurantId} FOR UPDATE`;
+    if (!rows.length) throw new Error('Restaurant not found');
+    return tx.taxConfig.upsert({ where: { restaurantId }, update: {},
+      create: { restaurantId, gstPercent: 5.0, isActive: true } });
   });
-
-  if (!tax) {
-    tax = await db.taxConfig.create({
-      data: { restaurantId, gstPercent: 5.0, isActive: true },
-    });
-  }
 
   return c.json({ success: true, data: tax });
 });
@@ -1130,10 +1127,10 @@ router.patch('/tax', zValidator('json', taxConfigSchema), async (c) => {
   const restaurantId = c.get('restaurantId' as any);
   const body = c.req.valid('json');
 
-  const tax = await db.taxConfig.upsert({
-    where: { restaurantId },
-    update: body,
-    create: { restaurantId, ...body },
+  const tax = await db.$transaction(async tx => {
+    const rows = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM "Restaurant" WHERE id = ${restaurantId} FOR UPDATE`;
+    if (!rows.length) throw new Error('Restaurant not found');
+    return tx.taxConfig.upsert({ where: { restaurantId }, update: body, create: { restaurantId, ...body } });
   });
 
   return c.json({ success: true, message: 'Tax configuration updated successfully', data: tax });

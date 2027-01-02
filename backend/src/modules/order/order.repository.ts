@@ -4,6 +4,28 @@ import { formatInvoiceNumber } from '../../lib/invoice';
 import { getIstDayRange } from '../../lib/dateIst';
 import { enqueueInventoryOperation, inventoryPayloadForItems } from '../inventory/inventory-operations';
 
+type MenuSnapshot = Array<{ id: string; name: string; price: string; modifiers: string }>;
+async function lockMenuSnapshot(tx: Prisma.TransactionClient, restaurantId: string, snapshot: MenuSnapshot) {
+  const ids = snapshot.map(item => item.id).sort();
+  if (!ids.length) throw new Error('Order has no menu items');
+  try {
+    await tx.$queryRaw`SELECT id FROM "MenuItem" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR SHARE NOWAIT`;
+  } catch (error: any) {
+    if (error?.code === 'P2010' && error?.meta?.code === '55P03') throw new Error('Menu is being updated. Please retry your order.');
+    throw error;
+  }
+  const current = await tx.menuItem.findMany({
+    where: { id: { in: ids }, isAvailable: true, category: { menu: { restaurantId } } },
+    select: { id: true, name: true, price: true, modifiers: true },
+  });
+  const byId = new Map(current.map(item => [item.id, item]));
+  if (current.length !== ids.length || snapshot.some(item => {
+    const latest = byId.get(item.id);
+    return !latest || latest.name !== item.name || latest.price.toString() !== item.price ||
+      JSON.stringify(latest.modifiers) !== item.modifiers;
+  })) throw new Error('Menu changed. Please refresh the menu and retry your order.');
+}
+
 export class OrderRepository {
   static async findSessionWithTable(sessionId: string) {
     return db.tableSession.findUnique({
@@ -167,7 +189,8 @@ export class OrderRepository {
       confirmedBy: string;
     } | null,
     guestContact?: { guestName?: string; guestPhone: string },
-    qrMenuSnapshot?: Array<{ id: string; name: string; price: string; modifiers: string }>
+    menuSnapshot?: Array<{ id: string; name: string; price: string; modifiers: string }>,
+    taxSnapshot?: string
   ) {
     return db.$transaction(async (tx) => {
       let sessionCustomerId: string | null = null;
@@ -192,27 +215,7 @@ export class OrderRepository {
           });
         }
       }
-      if (orderData.source === 'QR_GUEST' && qrMenuSnapshot) {
-        const ids = qrMenuSnapshot.map(item => item.id).sort();
-        try {
-          await tx.$queryRaw`SELECT id FROM "MenuItem" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR SHARE NOWAIT`;
-        } catch (error: any) {
-          if (error?.code === 'P2010' && error?.meta?.code === '55P03') {
-            throw new Error('Menu is being updated. Please retry your order.');
-          }
-          throw error;
-        }
-        const current = await tx.menuItem.findMany({
-          where: { id: { in: ids }, isAvailable: true, category: { menu: { restaurantId: orderData.restaurantId } } },
-          select: { id: true, name: true, price: true, modifiers: true },
-        });
-        const byId = new Map(current.map(item => [item.id, item]));
-        if (current.length !== ids.length || qrMenuSnapshot.some(item => {
-          const latest = byId.get(item.id);
-          return !latest || latest.name !== item.name || latest.price.toString() !== item.price ||
-            JSON.stringify(latest.modifiers) !== item.modifiers;
-        })) throw new Error('Menu changed. Please refresh the menu and retry your order.');
-      }
+      if (menuSnapshot) await lockMenuSnapshot(tx, orderData.restaurantId, menuSnapshot);
       // Session lock serializes all table entry paths, including prepaid drafts.
       // Retain cancelled rounds so a later order never reuses an existing number.
       const roundNumber = orderData.sessionId
@@ -226,6 +229,12 @@ export class OrderRepository {
         },
         select: { kotSeq: true, invoiceSeq: true, invoicePrefix: true },
       });
+
+      // Tax writers lock the restaurant first; compare after acquiring that lock.
+      if (taxSnapshot !== undefined) {
+        const currentTax = await tx.taxConfig.findUnique({ where: { restaurantId: orderData.restaurantId } });
+        if (JSON.stringify(currentTax) !== taxSnapshot) throw new Error('Tax settings changed. Please refresh and retry your order.');
+      }
 
       const takeawayBillFields =
         orderData.type === 'TAKEAWAY'
@@ -292,6 +301,8 @@ export class OrderRepository {
     sgstAmount: number;
     totalAmount: number;
     notes?: string;
+    menuSnapshot?: MenuSnapshot;
+    taxSnapshot?: string;
     itemsData: Array<{
       menuItemId: string;
       name: string;
@@ -318,11 +329,16 @@ export class OrderRepository {
         select: { id: true },
       });
       if (openSession) throw new Error('Table already has an active session; retry the order');
+      if (params.menuSnapshot) await lockMenuSnapshot(tx, params.restaurantId, params.menuSnapshot);
       const rest = await tx.restaurant.update({
         where: { id: params.restaurantId },
         data: { kotSeq: { increment: 1 } },
         select: { kotSeq: true },
       });
+      if (params.taxSnapshot !== undefined) {
+        const currentTax = await tx.taxConfig.findUnique({ where: { restaurantId: params.restaurantId } });
+        if (JSON.stringify(currentTax) !== params.taxSnapshot) throw new Error('Tax settings changed. Please refresh and retry your order.');
+      }
 
       const session = await tx.tableSession.create({
         data: {

@@ -135,7 +135,8 @@ export class OrderService {
       session.tableId,
       null,
       guestPhone ? { guestName, guestPhone: guestPhone.replace(/\D/g, '').slice(-10) } : undefined,
-      dbMenuItems.map(item => ({ id: item.id, name: item.name, price: item.price.toString(), modifiers: JSON.stringify(item.modifiers) }))
+      dbMenuItems.map(item => ({ id: item.id, name: item.name, price: item.price.toString(), modifiers: JSON.stringify(item.modifiers) })),
+      JSON.stringify(taxConfig)
     );
 
     const sanitizedOrder = sanitizeOrder(order);
@@ -234,6 +235,7 @@ export class OrderService {
       taxConfig
     );
 
+    const menuSnapshot = dbMenuItems.map(item => ({ id: item.id, name: item.name, price: item.price.toString(), modifiers: JSON.stringify(item.modifiers) }));
     // Staff-entered contact information does not authenticate a customer account.
     const guestPhone = data.customerPhone?.replace(/\D/g, '').slice(-10);
 
@@ -269,7 +271,9 @@ export class OrderService {
           orderItemsData,
           table.id,
           null,
-          guestPhone ? { guestName: data.customerName, guestPhone } : undefined
+          guestPhone ? { guestName: data.customerName, guestPhone } : undefined,
+          menuSnapshot,
+          JSON.stringify(taxConfig)
         );
 
         const sanitizedOrder = sanitizeOrder(order);
@@ -301,6 +305,8 @@ export class OrderService {
         totalAmount,
         notes: data.notes,
         itemsData: orderItemsData,
+        menuSnapshot,
+        taxSnapshot: JSON.stringify(taxConfig),
       });
 
       const sanitizedOrder = sanitizeOrder(order);
@@ -351,7 +357,9 @@ export class OrderService {
       data.markPaid && data.paymentMethod
         ? { method: data.paymentMethod, confirmedBy: staff.id }
         : null,
-      guestPhone ? { guestName: data.customerName, guestPhone } : undefined
+      guestPhone ? { guestName: data.customerName, guestPhone } : undefined,
+      menuSnapshot,
+      JSON.stringify(taxConfig)
     );
 
     const sanitizedOrder = sanitizeOrder(order);

@@ -132,6 +132,8 @@ jobs:
             "foodmart_guest_profile_ci:backend/src/tests/guest-profile-name-api.ts:test"
             "foodmart_guest_identity_qr_ci:backend/src/tests/qr-guest-identity-api.ts:test"
             "foodmart_repro_stale_price:backend/src/tests/repro-qr-stale-menu-price.ts:test"
+            "foodmart_qr_stale_tax_ci:backend/src/tests/qr-stale-tax-characterization.ts:test"
+            "foodmart_owner_tax_lock_ci:backend/src/tests/owner-tax-lock-api.ts:test"
             "foodmart_modifier_audit_ci:backend/src/tests/modifier-audit-api.ts:test"
             "foodmart_owner_modifier_validation_ci:backend/src/tests/owner-modifier-validation-api.ts:test"
             "foodmart_menu_import_modifiers_ci:backend/src/tests/menu-import-modifiers-api.ts:test"

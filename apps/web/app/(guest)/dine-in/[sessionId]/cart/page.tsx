@@ -7,13 +7,15 @@ import { useCartStore, selectCartTotal } from '../../../stores/cartStore';
 import { useAuthStore } from '../../../stores/authStore';
 import { usePlaceOrder } from '../../../hooks/usePlaceOrder';
 import { useSessionOrders } from '../../../hooks/useSessionOrders';
-import { api } from '@foodmart/shared';
+import { api, queryKeys } from '@foodmart/shared';
+import { useQueryClient } from '@tanstack/react-query';
 import { runPrepaidRazorpayCheckout } from '../../../lib/razorpayCheckout';
 import Link from 'next/link';
 
 export default function DineInCartPage() {
   const { sessionId } = useParams();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { activeSession, refreshSession } = useSessionStore();
   const { items: cartItems, updateQuantity, clearCart } = useCartStore();
   const user = useAuthStore((s) => s.user);
@@ -263,6 +265,15 @@ export default function DineInCartPage() {
                 {error && (
                   <div className="bg-red-50 border border-red-200 text-red-700 text-xs p-3 rounded-lg font-medium">
                     {error}
+                    {error.startsWith('Menu changed.') && (
+                      <div className="mt-2 space-y-2">
+                        <p>Your basket is saved. Review the updated menu, then remove and re-add any changed dishes before ordering.</p>
+                        <button type="button" className="font-bold underline" onClick={() => {
+                          void queryClient.invalidateQueries({ queryKey: queryKeys.menu(activeSession.restaurantId) });
+                          router.push(`/dine-in/${sessionId}/menu`);
+                        }}>Review updated menu</button>
+                      </div>
+                    )}
                   </div>
                 )}
 

@@ -1,5 +1,25 @@
 import { test, expect } from '@playwright/test';
 
+test('dine-in menu change preserves the basket and offers updated menu', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('foodmood_dinein_session', JSON.stringify({ state: { activeSession: { id: 'qr-ui', tableId: 't', tableNumber: 1, restaurantId: 'rest-ui', restaurantName: 'Test', status: 'ACTIVE' } }, version: 0 }));
+    localStorage.setItem('foodmood_cart', JSON.stringify({ state: { restaurantId: 'rest-ui', gstPercent: 0, items: [{ id: 'item', menuItemId: 'item', name: 'Meal', price: 100, quantity: 1, selectedModifiers: [] }] }, version: 0 }));
+    localStorage.setItem('foodmood_guest_profile', JSON.stringify({ guestName: 'Guest', guestPhone: '9876543210' }));
+  });
+  await page.route('**/api/v1/auth/customer/me', route => route.fulfill({ json: { success: false } }));
+  await page.route('**/api/v1/sessions/qr-ui', route => route.fulfill({ json: { success: true, data: { orders: [] } } }));
+  await page.route('**/api/v1/restaurants/rest-ui', route => route.fulfill({ json: { success: true, data: {} } }));
+  await page.route('**/api/v1/orders', route => route.fulfill({ status: 400, json: { success: false, message: 'Menu changed. Please refresh the menu and retry your order.' } }));
+  await page.route('**/api/v1/menus/rest-ui/menu', route => route.fulfill({ json: { success: true, data: [{ id: 'c', name: 'Meals', items: [{ id: 'item', name: 'Updated Meal', price: 120, isVeg: true, isAvailable: true, modifiers: '[]' }] }] } }));
+  await page.goto('/dine-in/qr-ui/cart');
+  await page.getByRole('button', { name: /Send Order to Kitchen/ }).click();
+  await expect(page.getByText('Your basket is saved.', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: 'Review updated menu' }).click();
+  await expect(page.getByText('Updated Meal')).toBeVisible();
+  const cart = await page.evaluate(() => JSON.parse(localStorage.getItem('foodmood_cart') || '{}'));
+  expect(cart.state.items[0].name).toBe('Meal');
+});
+
 test('takeaway legacy flat options have no fabricated group', async ({ page }) => {
   await page.route('**/api/v1/restaurants/rest-ui', route => route.fulfill({ json: { success: true, data: { name: 'Test' } } }));
   await page.route('**/api/v1/menus/rest-ui/menu', route => route.fulfill({ json: { success: true, data: [{
